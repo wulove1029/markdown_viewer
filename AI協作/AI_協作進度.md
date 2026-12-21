@@ -120,6 +120,20 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 05:10 — Phase 2A PR 2：抽出 app/zoom_flow.py〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 依既有 `*_flow.py` 模式，把預覽／編輯器／PDF／Office 縮放（滾輪延遲同步、鍵盤放大縮小重設、邊界夾限、偏好套用）從 `app/window.py` 抽至 `app/zoom_flow.py`。`MainWindow` 保留原方法名與簽章，改為薄轉呼叫；快捷鍵、訊號與測試替身仍走原掛鉤。
+- `QTextDocument` 仍是編輯器唯一真值：縮放只改視圖倍率與 QSettings，不另建緩衝。`app/window.py` 6983 → 6917 行。未改 `app/pdf_view.py`。
+- `pyproject.toml` 將 `app/zoom_flow.py` 納入 mypy，並沿用 window 的動態 Qt 診斷覆寫。新增 `tests/test_zoom_flow.py`：轉呼叫、monkeypatch 掛鉤、夾限／重設、PDF 與內容縮放分離、Office 延遲同步且不改編輯器文件。
+- 驗證（Linux／Python 3.13.18；Windows CI 為完整驗收）：
+  - `pytest tests/test_zoom_flow.py tests/test_content_zoom.py tests/test_search_flow.py tests/test_window_integration.py tests/test_editor_data_safety.py` → 237 passed。
+  - `pytest tests/test_search*.py tests/test_content_zoom.py tests/test_zoom_flow.py` → 58 passed, 4 skipped。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 21 source files。
+**→ 下一棒**：無，待使用者審閱本 PR。
+
 ### 2026-12-21 04:50 — Phase 2A PR 1：抽出 app/search_flow.py〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
