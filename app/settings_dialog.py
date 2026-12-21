@@ -64,6 +64,7 @@ from .reading_style import (
     normalize_reading_preferences,
     preset_preferences,
 )
+from .secret_store import STORAGE_PREFIX, load_deepl_key, save_deepl_key
 from .settings_store import APP as _APP
 
 # ── constants (must match window.py originals) ──────────────────────────
@@ -637,7 +638,15 @@ class SettingsDialog(QDialog):
         self._translate_target_combo.setCurrentIndex(target_idx)
         form.addRow("翻譯成", self._translate_target_combo)
 
-        self._deepl_key_edit = QLineEdit(str(settings.value(DEEPL_KEY, "") or ""))
+        raw_deepl = str(settings.value(DEEPL_KEY, "") or "")
+        loaded_deepl = load_deepl_key(settings)
+        self._initial_deepl_key = loaded_deepl
+        # Keep an unreadable DPAPI blob if the user opens Preferences and
+        # clicks OK without typing a replacement key.
+        self._deepl_key_unreadable = bool(
+            raw_deepl.startswith(STORAGE_PREFIX) and not loaded_deepl
+        )
+        self._deepl_key_edit = QLineEdit(loaded_deepl)
         self._deepl_key_edit.setPlaceholderText("僅 DeepL 需要，例如 xxxxxxxx:fx")
         self._deepl_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         key_label = QLabel("DeepL 金鑰")
@@ -743,9 +752,16 @@ class SettingsDialog(QDialog):
         deepl_key = self._deepl_key_edit.text().strip()
         self.results[PROVIDER_KEY] = provider
         self.results[TARGET_KEY] = target
-        self.results[DEEPL_KEY] = deepl_key
+        self.results["translate_deepl_key_changed"] = (
+            deepl_key != self._initial_deepl_key
+        )
         settings.setValue(PROVIDER_KEY, provider)
         settings.setValue(TARGET_KEY, target)
-        settings.setValue(DEEPL_KEY, deepl_key)
+        if not (
+            self._deepl_key_unreadable
+            and not deepl_key
+            and deepl_key == self._initial_deepl_key
+        ):
+            save_deepl_key(settings, deepl_key)
 
         super().accept()

@@ -120,6 +120,21 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 03:10 — Wave 1A P1：DeepL API Key DPAPI 加密與明文遷移〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/secret_store.py`：以 ctypes 呼叫 Crypt32 `CryptProtectData`／`CryptUnprotectData`（`CRYPTPROTECT_UI_FORBIDDEN`），輸出緩衝在 `finally` 以 `LocalFree` 釋放。儲存格式 `dpapi:v1:<base64>`。`load_deepl_key`／`save_deepl_key` 沿用既有鍵名 `translate_deepl_key`（`app/translate.py:30` 的 `DEEPL_KEY`）。
+- Windows 載入舊明文會自動加密寫回並 `sync()`；解密失敗只記不含金鑰／密文的 warning，保留原值並回 `""`。非 Windows 維持明文並一次性警告；讀到 `dpapi:v1:` 則警告並回 `""`。
+- `app/settings_dialog.py:641` 改以 `load_deepl_key` 填入欄位；`accept`（約 `:752`）不再把明文放進 `self.results`，改記 `translate_deepl_key_changed`，並以 `save_deepl_key` 持久化。若載入時 DPAPI 無法解密且使用者未改欄位，不覆寫原密文。
+- `app/translation_flow.py:63` 改以 `load_deepl_key(QSettings(_ORG, _APP))` 取金鑰。
+- `pyproject.toml` 的 mypy `files` 加入 `app/secret_store.py`。
+- **驗證**（本雲端環境為 Linux／Python 3.13.18；真實 DPAPI round-trip 在 Windows CI 跑）：
+  - `pytest tests/test_secret_store.py tests/test_settings_dialog.py tests/test_translation_flow.py tests/test_translate.py tests/test_translate_dialog.py tests/test_translate_menus.py` → 114 passed, 3 skipped。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 19 source files。未加 `--platform win32` 時 Linux 仍有既有 Windows API 錯誤，與本次無關。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
+
 ### 2026-12-21 02:35 — 修正 Windows CI：bump_version 不再依賴 tzdata〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

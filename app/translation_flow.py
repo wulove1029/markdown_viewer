@@ -2,10 +2,10 @@
 
 from PySide6.QtCore import QSettings
 
+from .secret_store import load_deepl_key
 from .settings_store import APP as _APP
 from .settings_store import ORG as _ORG
 from .translate import (
-    DEEPL_KEY,
     PROVIDER_KEY,
     TARGET_KEY,
     cached_translation,
@@ -60,7 +60,7 @@ def run_translation(
         selection,
         provider=provider,
         target=target,
-        api_key=str(QSettings(_ORG, _APP).value(DEEPL_KEY, "") or ""),
+        api_key=load_deepl_key(QSettings(_ORG, _APP)),
         on_finished=lambda rid, result: self._on_translation_done(
             rid, result, provider, target
         ),
