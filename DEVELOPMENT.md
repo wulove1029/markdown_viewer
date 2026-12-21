@@ -119,21 +119,20 @@ py -3 -m PyInstaller markdown_viewer.spec
 
 ### 6-1. 提升版號
 
+先把本版說明寫進 `CHANGELOG.md` 的 `## [Unreleased]`，再執行：
+
 ```bash
 py -3 tools/bump_version.py 1.2.3
+py -3 tools/bump_version.py --check
 ```
 
-此腳本會同步更新兩個檔案的版號：
+此腳本會同步：
 
-- `app/version.py` 的 `VERSION`
+- `app/version.py` 的 `VERSION` 與 `RELEASE_NOTES`（預設從 CHANGELOG 條列擷取）
 - `installer.iss` 的 `MyAppVersion`
+- `CHANGELOG.md`：把 `## [Unreleased]` 提升為 `## [X.Y.Z] - YYYY-MM-DD`，並補回空白的 Unreleased
 
-> **⚠️ 腳本不會自動更新的兩處，每次發版務必手動同步：**
->
-> 1. `CHANGELOG.md`：在最上方新增本版條目（Added / Changed / Fixed）。
-> 2. `app/version.py` 的 `RELEASE_NOTES`：改成本版的重點修正摘要（1～3 條）。
->    這個清單會顯示在「說明 → 關於 Markdown Viewer」對話框的「本版更新」區塊，
->    忘記改的話，關於視窗會一直顯示上一版的內容。
+常用選項：`--dry-run` 只印 diff、`--date YYYY-MM-DD`、`--notes-from keep` 保留原 RELEASE_NOTES、`--allow-downgrade`、`--require-clean`。`--check` 會核對 VERSION、安裝檔版號、CHANGELOG 最新版本標題；在 tag CI 裡也會核對 tag。
 
 ### 6-2. 提交並推送
 
@@ -154,12 +153,14 @@ git push origin v1.2.3
 
 tag 推上去後，GitHub Actions 會在 `windows-latest` 上自動執行：
 
-1. 安裝 Python 3.13 與 `requirements.lock`，先執行一般測試、三組真實 Chromium、Ruff、mypy，失敗停止
-2. 安裝 Inno Setup，從 tag 名稱同步版號（本機仍須先同步 CHANGELOG／RELEASE_NOTES）
-3. 重建圖示 → PyInstaller 打包 → Inno Setup 編譯安裝檔
-4. 從當版 `RELEASE_NOTES` 產生發布說明，將 `installer_output/*.exe` 上傳為 GitHub Release
+1. 先跑 `bump_version.py --check`：tag、VERSION、installer.iss、CHANGELOG 必須一致，否則立刻失敗
+2. 安裝 Python 3.13 與 `requirements.lock`，執行一般測試、真實 Chromium、Ruff、mypy
+3. 安裝 Inno Setup，重建圖示 → PyInstaller 打包 → 編譯安裝檔（流程不再於 runner 上改寫版號）
+4. 產生 `installer_output/SHA256SUMS.txt` 並自我核對，從當版 `RELEASE_NOTES` 寫發布說明（含 SHA-256）
+5. 建立 **draft** Release：穩定 tag `vX.Y.Z` 的 `prerelease=false`，RC tag `vX.Y.Z-rc.N` 的 `prerelease=true`；仍須手動轉正式發布
+6. 核對已上傳資產與 GitHub digest，並寫入 Job Summary
 
-完成後可在 GitHub Releases 頁面下載 `MarkdownViewer_Setup_v1.2.3.exe`。
+完成後可在 GitHub Releases 頁面下載 `MarkdownViewer_Setup_v1.2.3.exe` 與 `SHA256SUMS.txt`。
 
 ---
 

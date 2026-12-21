@@ -120,6 +120,25 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 02:35 — 修正 Windows CI：bump_version 不再依賴 tzdata〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- Windows CI `tests` 在收集 `tests/test_bump_version.py` 時失敗：`tools/bump_version.py:32` 的 `ZoneInfo("Asia/Taipei")` 需要 `tzdata`，而 `requirements.lock` 沒有這個套件。
+- 改用固定 UTC+8（Asia/Taipei 自 1979 年起無日光節約），`tools/bump_version.py` 不再 import `zoneinfo`。
+- 驗證：`tests/test_bump_version.py` 含新測試通過；`ruff check .` 通過；`bump_version.py --check` 通過。PR #2 的 Windows CI 其後全綠。
+**→ 下一棒**：無，待使用者審閱 PR #2。
+
+### 2026-12-21 02:40 — Wave 1C 發布自動化與打包 Watchdog 驗證工具〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- `tools/bump_version.py`：`--dry-run`／`--check`／`--date`／`--notes-from`／`--allow-downgrade`／`--require-clean`；同步 CHANGELOG 與 RELEASE_NOTES；同目錄 temp + `os.replace`，失敗回滾。結束碼 0/1/2/3/4。
+- `.github/workflows/release.yml`：tag 觸發後先 `--check`，不再在 runner 上改版號；產生並自核 `SHA256SUMS.txt`；穩定 tag `prerelease: false`、`vX.Y.Z-rc.N` 為 `true`；仍建立 draft；上傳後核對 digest 並寫 Job Summary。
+- `app/updater.py`：`_version_tuple` 只取數字核心，預覽後綴不進入穩定通道比較。
+- 新增 `tools/verify_packaged_watchdog.ps1`、`tools/verify_packaged_watchdog.wsb.template`、`tools/VERIFY_PACKAGED_WATCHDOG.md`。
+- 驗證：`bump_version.py --check` 通過；相關 pytest 除 Linux 上既有的 `test_download_sanitizes_traversal_name`（`Path.name` 不拆 `\\`）外通過；`ruff check .` 通過。Windows CI（pytest／ruff／mypy）在 `4e3d9cf` 全綠。
+**→ 下一棒**：無，待使用者審閱 PR #2。
+
 ### 2026-12-21 02:40 — Wave 1A P0：PPTX/DOCX 匯出圖片 SSRF 與 UNC 強化〔已實作＋已驗證〕
 **作者**：Grok（雲端代理）
 **類型**：實作

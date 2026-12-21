@@ -21,6 +21,7 @@ from app.updater import (
     _require_trusted_url,
     _version_tuple,
     download_installer,
+    is_prerelease_version,
     verify_installer,
 )
 
@@ -42,6 +43,13 @@ def test_version_tuple_strips_v_prefix():
     assert _version_tuple("v1.5.0") == (1, 5, 0)
 
 
+def test_version_tuple_ignores_prerelease_suffix():
+    assert _version_tuple("1.41.0-rc.1") == (1, 41, 0)
+    assert _version_tuple("v1.41.0-rc.1") == (1, 41, 0)
+    assert is_prerelease_version("1.41.0-rc.1") is True
+    assert is_prerelease_version("1.41.0") is False
+
+
 @pytest.mark.parametrize(
     "latest,current,expected",
     [
@@ -51,10 +59,33 @@ def test_version_tuple_strips_v_prefix():
         ("1.10.0", "1.9.0", True),     # numeric, not lexical
         ("1.4.0", "1.5.0", False),     # never offer a downgrade
         ("v2.0.0", "1.9.9", True),
+        ("1.41.0-rc.1", "1.40.0", False),  # prerelease excluded from stable channel
+        ("1.41.0-rc.1", "1.41.0", False),  # rc must not outrank the matching stable
+        ("1.41.0", "1.41.0-rc.1", True),   # stable is newer than its own rc
+        ("1.41.0", "1.40.0-rc.2", True),
     ],
 )
 def test_is_newer(latest, current, expected):
     assert _is_newer(latest, current) is expected
+
+
+def test_stable_channel_ignores_prerelease_suffixed_tag(monkeypatch):
+    payload = json.dumps({
+        "tag_name": "v1.41.0-rc.1",
+        "draft": False,
+        "prerelease": False,
+        "html_url": "https://github.com/example/release",
+        "assets": [{
+            "name": "MarkdownViewer_Setup_v1.41.0.exe",
+            "browser_download_url": "https://github.com/x/Setup.exe",
+            "digest": "sha256:" + "a" * 64,
+        }],
+    }).encode()
+    _install_response(monkeypatch, _FakeResponse([payload], url=updater.LATEST_RELEASE_API))
+    result = updater.check_for_update("1.40.0")
+    assert result.has_update is False
+    assert result.latest_version == "1.41.0-rc.1"
+    assert result.asset_url is None
 
 
 # --- digest parsing -----------------------------------------------------
