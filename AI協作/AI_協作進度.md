@@ -120,6 +120,22 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 04:20 — Wave 1A P3：pytest-cov 觀察用覆蓋率基線〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- `pyproject.toml:110-127` 新增 `[tool.coverage.run]`（`source = ["app"]`、`branch = true`、omit `tests/*`／`tools/*`／`agent_watchdog/*`）與 `[tool.coverage.report]` 的 `exclude_lines`。
+- `pytest.ini` 未加 `--cov`，本機 pytest 與 `faulthandler_timeout` 維持原速。
+- `.github/workflows/ci.yml:29-47` 的 `tests` job：CI 已由 `requirements.lock:30` 安裝 `pytest-cov==7.1.0`；pytest 加上 `--cov=app --cov-branch --cov-report=xml:coverage.xml --cov-report=term-missing:skip-covered`；不設 `--cov-fail-under`。以既有 `actions/upload-artifact@v4` 上傳 `coverage.xml`。WebEngine／render worker 子程序 coverage 合併延後到 Phase 2。
+- `.gitignore:26-29` 已含 `.coverage`、`.coverage.*`、`coverage.xml`、`htmlcov/`（PR #3），無需再改。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整基線）：
+  - `pytest --cov=app --cov-branch --cov-report=xml:coverage.xml --cov-report=term-missing:skip-covered tests/test_secret_store.py` → 14 passed, 2 skipped；`coverage.xml` 寫出（抽樣子集 TOTAL 3%，僅確認設定可解析）。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 19 source files。
+  - 提交前已刪除未追蹤的 `coverage.xml`／`.coverage`。
+  - Windows CI PR #7（`9850462`）：10/10 checks 通過。`tests` job 3725 passed, 184 skipped；TOTAL Cover **80%**（35189 stmts / 5926 miss / 10504 branches / 1561 partial）。`coverage.xml` line-rate 0.8316、branch-rate 0.7141。`app/window.py` Cover 77%。`coverage-xml` artifact 上傳成功。
+**→ 下一棒**：無，待使用者審閱 PR #7。
+
 ### 2026-12-21 03:42 — Wave 1A P2：WebEngine 縱深防禦（fragment / Mermaid workspace）〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

@@ -27,7 +27,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           py -3 -X utf8 -m pip install -r requirements.lock
       - name: Run tests
-        run: py -3 -X utf8 -m pytest tests/ --junitxml=test-results.xml
+        run: >-
+          py -3 -X utf8 -m pytest tests/ --junitxml=test-results.xml
+          --cov=app --cov-branch --cov-report=xml:coverage.xml
+          --cov-report=term-missing:skip-covered
       - name: Lint
         run: py -3 -X utf8 -m ruff check .
       - name: Type check managed modules
@@ -37,6 +40,11 @@ jobs:
         with:
           name: test-results
           path: test-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-xml
+          path: coverage.xml
 
   webengine:
     runs-on: windows-latest

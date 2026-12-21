@@ -104,3 +104,24 @@ module = "app.window"
 # Existing dynamic Qt/optional-object diagnostics (34 before TabState).
 # Keep TypedDict key/value diagnostics enabled during gradual adoption.
 disable_error_code = ["arg-type", "assignment", "attr-defined", "union-attr"]
+
+# Observe-only coverage baseline. Do not add --cov to pytest.ini addopts:
+# local runs and faulthandler_timeout / debugger sessions must stay unaffected.
+[tool.coverage.run]
+source = ["app"]
+branch = true
+omit = ["tests/*", "tools/*", "agent_watchdog/*"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if 0:",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+    "class .*\\bProtocol\\):",
+    "@(abc\\.)?abstractmethod",
+    "@overload",
+]
