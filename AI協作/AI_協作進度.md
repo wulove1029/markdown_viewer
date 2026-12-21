@@ -120,6 +120,20 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 12:48 — Phase 2B：大型 PDF 暖切換 UI timer gap〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `app/window.py` 與 `docs/upgrades/`。
+- 3,000 頁暖返回時，主執行緒原先重建全部 `QSizeF` 並 `_relayout()` 走訪每一頁；快速來回時 raster 仍在飛，`PdfRenderScheduler.begin_document` 會同步重開 PDFium。
+- `app/pdf_view.py:201` 幾何批次加上每 tick 最多 64 頁；`:857-929` 以最多 4 份 layout snapshot 在 viewport／zoom 相符時還原版面；搜尋／螢光筆改走頁索引；`:690-696` 忽略非目前 `QPdfDocument` 的 Ready。
+- `app/pdf_render_cache.py:44` 以頁索引做 preview／tile 查詢；`app/pdf_render_scheduler.py:228` 在舊 raster 尚未結束時重綁同一 native session。
+- `test_renderer_page_rotation` 是 Chromium `RendererView` 換頁生命週期，與 `PdfView` 無直接呼叫關係；本次只在 PDF 文件切換加上 stale Ready guard。
+- 驗證（Linux／Python 3.13.18／offscreen；歷史 55.85 ms 是 Windows PdfView 元件數字）：
+  - `pytest tests/test_pdf*.py` → 333 passed, 11 skipped。
+  - `tools/benchmark_pdf_switching.py --pages 3000 --reps 30 --rounds 3`：暖樣本 UI gap P95 22.563 → 2.794 ms；可讀 P95 23.793 → 2.829 ms。
+  - `ruff check .` 通過；`mypy --platform win32` 通過。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
+
 ### 2026-12-21 04:20 — Wave 1A P3：pytest-cov 觀察用覆蓋率基線〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

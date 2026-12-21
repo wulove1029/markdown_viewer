@@ -62,6 +62,7 @@ def test_byte_budget_replacement_remove_clear_and_oversize_rejection():
     assert not cache
     assert len(cache) == 0
     assert cache.bytes_used == 0
+    assert cache._keys_by_page == {}
 
 
 def test_cache_is_bounded_by_bytes_instead_of_an_entry_count():

@@ -81,10 +81,11 @@ class PdfRenderScheduler(QObject):
         self._current_generation = int(generation)
         signature = pdf_metadata_cache.signature(path)
         key = (signature, password or "") if signature is not None else None
-        cached = self._idle_sessions.pop(key, None) if key is not None else None
+        cached = self._take_reusable_session(key)
         self._retire_idle_old_sessions()
 
         if cached is not None and cached.document.status() == QPdfDocument.Status.Ready:
+            self._sessions_by_generation.pop(cached.generation, None)
             cached.generation = int(generation)
             self._sessions_by_generation[generation] = cached
             self._trim_idle_sessions()
@@ -223,6 +224,28 @@ class PdfRenderScheduler(QObject):
         if session.generation != self._current_generation and not session.requests:
             self._park_or_retire_session(session)
         self.capacity_available.emit()
+
+    def _take_reusable_session(self, key) -> _RenderSession | None:
+        """Return a parked or still-draining snapshot for *key*, if it is reusable.
+
+        Rapid 3,000-page switches often arrive while the previous raster is
+        still in flight. Waiting to park that session forced a synchronous
+        PDFium reopen on the GUI thread; rebinding the draining session keeps
+        the native document and lets generation checks drop the stale pixels.
+        """
+        if key is None:
+            return None
+        cached = self._idle_sessions.pop(key, None)
+        if cached is not None:
+            return cached
+        for session in self._sessions_by_generation.values():
+            if (
+                session.cache_key == key
+                and session.reusable
+                and session.generation != self._current_generation
+            ):
+                return session
+        return None
 
     def _retire_idle_old_sessions(self) -> None:
         for session in list(self._sessions_by_generation.values()):
