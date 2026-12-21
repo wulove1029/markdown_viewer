@@ -120,6 +120,22 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 06:10 — Phase 3 Wave 3.0：i18n 基礎（zh-TW / en）〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/i18n.py`：自訂目錄（不用 Qt `.ts/.qm`），API 含 `t`／`get_language`／`set_language`／`resolve_language`／`get_vditor_lang`／`get_web_strings`。`system` 依 Qt/OS locale，`zh*` → `zh-TW`，其餘 → `en`；缺 key 回退 zh-TW 再回傳 key。
+- `app/settings_dialog.py:67-71`、`:204-218`、`:727-729` 新增 `ui_language`（預設 `system`）與外觀頁語言選單（系統預設／繁體中文／English）及重新啟動提示；核心對話框標籤改走 `t()`。`main.py:437-439` 啟動時 `initialize_from_settings()`。
+- `assets/i18n_bridge.js` 由 `app/wysiwyg_view.py:132-143`、`:473-477` 內嵌注入；Vditor `lang` 改 `get_vditor_lang()`，預設仍為 `zh_TW`。`app/menu_flow.py` 頂層選單與匯出標籤改 `t()`。未改 `app/window.py`。
+- `scripts/check_i18n.py` 與 `tests/test_i18n.py` 檢查 key／placeholder 對齊與設定持久化。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整基線）：
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 24 source files。
+  - `python scripts/check_i18n.py` → catalogs OK。
+  - `pytest tests/test_i18n.py tests/test_settings_dialog.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_pdf_export.py tests/test_release_validation.py tests/test_vditor_glue_js.py` → 274 passed, 4 skipped。
+  - 全套 `pytest tests/` 在 Linux 有既有 Windows 路徑／Watchdog 失敗與一次 Qt segfault；與本波 i18n 無關，交 Windows CI 驗收。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱。
+
 ### 2026-12-21 05:42 — Phase 2A PR 3：合併 main（可攜式 HTML 匯出）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

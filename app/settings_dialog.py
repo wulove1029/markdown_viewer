@@ -54,6 +54,11 @@ from .edit_backend import (
 from .edit_backend import (
     SETTINGS_KEY as EDIT_BACKEND_KEY,
 )
+from .i18n import (
+    UI_LANGUAGE_KEY,
+    normalize_ui_language_setting,
+    t,
+)
 from .note_templates import default_subfolder
 from .reading_style import (
     FONTS,
@@ -119,7 +124,7 @@ class SettingsDialog(QDialog):
                  current_theme: str = "light",
                  current_zoom: float = 1.0):
         super().__init__(parent)
-        self.setWindowTitle("偏好設定")
+        self.setWindowTitle(t("settings.title"))
         self.setMinimumWidth(480)
         self.resize(680, 560)
         self.results: dict[str, Any] = {}
@@ -134,12 +139,12 @@ class SettingsDialog(QDialog):
 
         tabs = QTabWidget(self)
         for page, title in (
-            (self._build_appearance_tab(settings), "外觀"),
-            (self._build_reading_tab(settings), "閱讀"),
-            (self._build_export_tab(settings), "匯出"),
-            (self._build_behavior_tab(settings), "行為"),
-            (self._build_translate_tab(settings), "翻譯"),
-            (self._build_about_tab(), "關於"),
+            (self._build_appearance_tab(settings), t("settings.tab.appearance")),
+            (self._build_reading_tab(settings), t("settings.tab.reading")),
+            (self._build_export_tab(settings), t("settings.tab.export")),
+            (self._build_behavior_tab(settings), t("settings.tab.behavior")),
+            (self._build_translate_tab(settings), t("settings.tab.translate")),
+            (self._build_about_tab(), t("settings.tab.about")),
         ):
             scroll = QScrollArea()
             scroll.setObjectName("preferencesScroll")
@@ -160,8 +165,8 @@ class SettingsDialog(QDialog):
             | QDialogButtonBox.StandardButton.Cancel,
             parent=self,
         )
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("確定")
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(t("settings.ok"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(t("settings.cancel"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
@@ -175,12 +180,12 @@ class SettingsDialog(QDialog):
 
         # Theme
         self._theme_combo = QComboBox()
-        self._theme_combo.addItem("淺色", "light")
-        self._theme_combo.addItem("深色", "dark")
+        self._theme_combo.addItem(t("settings.theme.light"), "light")
+        self._theme_combo.addItem(t("settings.theme.dark"), "dark")
         self._theme_combo.setCurrentIndex(
             1 if self._current_theme == "dark" else 0,
         )
-        form.addRow("主題", self._theme_combo)
+        form.addRow(t("settings.theme"), self._theme_combo)
 
         # Default zoom
         self._zoom_combo = QComboBox()
@@ -194,9 +199,25 @@ class SettingsDialog(QDialog):
             key=lambda i: abs(self._zoom_combo.itemData(i) - self._current_zoom),
         )
         self._zoom_combo.setCurrentIndex(zoom_idx)
-        form.addRow("內容縮放", self._zoom_combo)
+        form.addRow(t("settings.zoom"), self._zoom_combo)
 
-        hint = QLabel("閱讀字級、行寬與紙張色彩可在「閱讀」頁調整。")
+        self._language_combo = QComboBox()
+        self._language_combo.setObjectName("uiLanguageCombo")
+        self._language_combo.addItem(t("settings.language.system"), "system")
+        self._language_combo.addItem(t("settings.language.zh_tw"), "zh-TW")
+        self._language_combo.addItem(t("settings.language.en"), "en")
+        stored_language = normalize_ui_language_setting(
+            settings.value(UI_LANGUAGE_KEY, "system")
+        )
+        language_index = self._language_combo.findData(stored_language)
+        self._language_combo.setCurrentIndex(max(language_index, 0))
+        form.addRow(t("settings.language"), self._language_combo)
+        language_hint = QLabel(t("settings.language.restart"))
+        language_hint.setWordWrap(True)
+        language_hint.setObjectName("uiLanguageRestartHint")
+        form.addRow(language_hint)
+
+        hint = QLabel(t("settings.appearance.hint"))
         hint.setWordWrap(True)
         form.addRow(hint)
         self._theme_combo.currentIndexChanged.connect(self._update_reading_preview)
@@ -681,7 +702,7 @@ class SettingsDialog(QDialog):
         title.setTextFormat(Qt.TextFormat.RichText)
         layout.addWidget(title)
 
-        ver = QLabel(f"版本　{VERSION}")
+        ver = QLabel(t("settings.about.version", version=VERSION))
         layout.addWidget(ver)
 
         desc = QLabel("Markdown 筆記閱讀 / 編輯與 PDF 閱讀工具。")
@@ -704,6 +725,9 @@ class SettingsDialog(QDialog):
         self.results["content_zoom"] = zoom
         settings.setValue("theme", theme)
         settings.setValue("content_zoom", zoom)
+        ui_language = normalize_ui_language_setting(self._language_combo.currentData())
+        self.results[UI_LANGUAGE_KEY] = ui_language
+        settings.setValue(UI_LANGUAGE_KEY, ui_language)
         for key, value in self._reading_preferences().to_settings().items():
             settings.setValue(key, value)
             self.results[key] = value

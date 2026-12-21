@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- 介面語言基礎（Phase 3 Wave 3.0）：自訂 `app/i18n.py` 提供繁體中文／English 目錄與 `t()`，偏好設定可選系統預設／繁體中文／English（重新啟動後套用），Vditor 改依語言使用 `zh_TW` 或 `en_US`。
 - 可攜式單檔 HTML 匯出：檔案選單「匯出為可攜式 HTML（單檔）…」，以及命令列 `--export html-portable`（可加 `--embed-remote-images`）。輸出不含 `<base>`、`file://` 或本機絕對路徑，並依文件內容內嵌 Mermaid／KaTeX。
 - 打包版 Watchdog 驗證腳本 `tools/verify_packaged_watchdog.ps1` 與 Windows Sandbox 範本，涵蓋無 Python 的乾淨環境、打包版換連接埠、系統管理員安裝／升級／解除安裝，以及 SSH 遠端監看。
 
