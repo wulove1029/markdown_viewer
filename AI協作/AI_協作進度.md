@@ -133,7 +133,8 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
   - `ruff check .` → All checks passed。
   - `mypy --platform win32` → Success: no issues found in 19 source files。
   - 提交前已刪除未追蹤的 `coverage.xml`／`.coverage`。
-**→ 下一棒**：無，待 Windows CI 覆蓋率基線與使用者審閱 PR。
+  - Windows CI PR #7（`9850462`）：10/10 checks 通過。`tests` job 3725 passed, 184 skipped；TOTAL Cover **80%**（35189 stmts / 5926 miss / 10504 branches / 1561 partial）。`coverage.xml` line-rate 0.8316、branch-rate 0.7141。`app/window.py` Cover 77%。`coverage-xml` artifact 上傳成功。
+**→ 下一棒**：無，待使用者審閱 PR #7。
 
 ### 2026-12-21 03:42 — Wave 1A P2：WebEngine 縱深防禦（fragment / Mermaid workspace）〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
