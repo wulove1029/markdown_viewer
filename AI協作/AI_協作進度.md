@@ -120,6 +120,16 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 19:30 — 隔離 bump_version 測試的 tag 環境並準備 v1.41.2〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。`v1.41.1` 的 `release.yml`（`Verify release sources`）在 tag 建置時失敗：`tests/test_bump_version.py` 有 2 案未清 `GITHUB_REF_*`。
+- 根因：tag push 會匯出 `GITHUB_REF_TYPE=tag`、`GITHUB_REF_NAME=v1.41.1`。`test_check_passes_when_files_agree` 與 `test_check_and_bump_match_on_crlf_checkout` 對 `VERSION="1.40.0"` 的 fixture 呼叫 `bv.main(["--root", ..., "--check"])`，`tools/bump_version.py:298` 的 `ci_release_tag()` 讀到 CI tag，`--check` 以結束碼 3 報 `Release tag 'v1.41.1' does not match VERSION '1.40.0'`。
+- `tests/test_bump_version.py:18` 新增 autouse `_clear_github_ref_env`，以 `monkeypatch.delenv(..., raising=False)` 清掉 `GITHUB_REF`、`GITHUB_REF_NAME`、`GITHUB_REF_TYPE`。`test_check_compares_ci_tag`（`:275`）仍自行 `monkeypatch.setenv`。`run_cli`（`:78`）預設剝除這三個變數，呼叫端傳入的 `env` 仍可覆寫。
+- 在 `CHANGELOG.md` 寫入 `### Fixed` 後，執行 `python3 tools/bump_version.py 1.41.2 --notes-from keep --date 2026-12-21`。`app/version.py:2` 與 `installer.iss:2` 同步為 `1.41.2`。6 則 `RELEASE_NOTES` 維持原樣。未建立 `v1.41.2` tag。
+- **驗證**（Linux／Python 3.12.3；專案與 CI 目標為 3.13）：`GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v1.41.2 python3 tools/bump_version.py --check` 通過。同樣環境下 `pytest tests/test_bump_version.py` → 30 passed。`ruff check .` 通過。`python3 scripts/check_i18n.py` → catalogs OK。
+**→ 下一棒**：無，待 CI 與使用者審閱；合併前不要打 tag。
+
 ### 2026-12-21 18:40 — 準備 v1.41.1 發布（未打 tag）〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

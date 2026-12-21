@@ -11,6 +11,16 @@ import pytest
 
 from tools import bump_version as bv
 
+# GitHub Actions tag pushes export these; fixture repos stay on 1.40.0.
+_GITHUB_REF_ENV = ("GITHUB_REF", "GITHUB_REF_NAME", "GITHUB_REF_TYPE")
+
+
+@pytest.fixture(autouse=True)
+def _clear_github_ref_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in _GITHUB_REF_ENV:
+        monkeypatch.delenv(key, raising=False)
+
+
 VERSION_PY = '''\
 APP_NAME = "Markdown Viewer"
 VERSION = "1.40.0"
@@ -65,7 +75,7 @@ def run_cli(
     root: Path, *args: str, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     merged = os.environ.copy()
-    for key in ("RELEASE_TAG", "GITHUB_REF_NAME", "GITHUB_REF", "GITHUB_REF_TYPE"):
+    for key in ("RELEASE_TAG", *_GITHUB_REF_ENV):
         merged.pop(key, None)
     if env:
         merged.update(env)
