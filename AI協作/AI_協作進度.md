@@ -120,6 +120,17 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 04:50 — Phase 2A PR 1：抽出 app/search_flow.py〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 依既有 `*_flow.py` 模式，把文件內搜尋／尋找列（含 `SearchLineEdit`、預覽／PDF 搜尋列、編輯器尋找取代、Escape generation、全域搜尋結果定位）從 `app/window.py` 抽至 `app/search_flow.py`。`MainWindow` 保留原方法名與簽章，改為薄轉呼叫；訊號、快捷鍵與測試替身仍走原掛鉤。
+- `QTextDocument` 仍是編輯器唯一真值：尋找只移動游標／更新計數，不另建緩衝。`app/window.py` 7374 → 6983 行。
+- `pyproject.toml` 將 `app/search_flow.py` 納入 mypy，並沿用 window 的動態 Qt 診斷覆寫。新增 `tests/test_search_flow.py`：轉呼叫、monkeypatch 掛鉤、尋找不改文字與 undo 堆疊。
+- 未改 `app/pdf_view.py`、`docs/upgrades/`。
+- 驗證：`pytest` 相關套件（`test_search*`、`test_window_integration.py`、`test_editor_data_safety.py`、`test_search_flow.py`）303 passed, 4 skipped；`ruff check .` 通過；`mypy --platform win32` 20 files 通過。
+**→ 下一棒**：無，待使用者審閱本 PR。
+
 ### 2026-12-21 04:50 — Wave 1B：docs/upgrades/evidence-* 歸檔〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
