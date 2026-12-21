@@ -120,6 +120,20 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 02:28 — Wave 1B：repo hygiene 與進度文件收斂〔已實作＋已驗證〕
+**作者**：Grok（雲端代理）
+**類型**：實作
+- `.gitignore:18-29`：`.pytest_tmp*/` 放寬為 `.pytest_*/`，新增 `.codex_*/`、`.coverage`、`.coverage.*`、`coverage.xml`、`htmlcov/`。`git ls-files` 沒有任何路徑符合這些新規則；既有被 `*.log` 蓋到但仍追蹤的 3 個 `docs/upgrades/evidence-2026-09-08/*.log` 維持原樣。
+- 根目錄舊 `PROGRESS.md`（停在 v1.36.0）原文歸檔到 `docs/archive/PROGRESS-至-v1.36.0.md`；根目錄改為 5 行指標，指向本檔（即時進度）、`CHANGELOG.md`（版本歷史）與歸檔檔。`docs/upgrades/` 全部保留，未改寫 git history。
+- 本檔局部修正：`AI協作/AI_協作進度.md:38` 拿掉過時的 v1.12.0、改指向 `CHANGELOG.md`；`:54` 拿掉 `app/window.py` 過時行數；`:69` Python 3.14 改為 3.13（對齊 `pyproject.toml`、`.github/workflows/ci.yml`、`release.yml`、`DEVELOPMENT.md`）；`:498` 回鏈改指向本檔。`⚙ 協作設定` 表由檢視器讀寫，未改。
+- 全庫搜尋 `PROGRESS.md`：測試與腳本沒有讀取該檔；其餘命中是 `docs/upgrades/`、`docs/plans/` 的歷史敘述。
+- **驗證**（本雲端環境為 Linux／Python 3.13.18，專案 CI 目標是 Windows）：
+  - `ruff check .`：All checks passed。
+  - `mypy --platform win32`：Success: no issues found in 17 source files。未加 `--platform win32` 時，Linux 上會報 9 個 `ctypes` Windows API 錯誤，與本次文件改動無關。
+  - `pytest tests/test_agent_bundle.py::test_tracked_bundle_is_never_converted_on_checkout tests/test_release_notes.py`：3 passed。
+  - 全套 `pytest tests/`：Linux 上 3536 passed、193 skipped、46 failed、1 deselected（`test_window_calls_dock_shutdown_on_about_to_quit` 在 Linux Qt 會 segfault）。抽樣失敗案例在 `main` 同樣失敗，屬 Windows 路徑／安裝假設，不是這次文件改動造成。Windows CI 才是完整驗收。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
+
 ### 2026-11-12 13:34（公司電腦）— 1.40.0 發布〔已發版〕
 **作者**：Claude。使用者在本 session 同意把 Watchdog 1.4.0 放進 repo，並指示「直接打包 推上github 再發新版通知」；本機打包實測依使用者指示略過。
 - **內容**：
