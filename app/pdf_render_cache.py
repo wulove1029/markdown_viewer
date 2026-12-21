@@ -38,6 +38,10 @@ class PdfRenderCache:
         self.max_bytes = max(1, int(max_bytes))
         self._items: OrderedDict[Hashable, _Entry] = OrderedDict()
         self._bytes_used = 0
+        # Paint and preview restore used to scan every cached raster. A page
+        # index keeps those lookups proportional to one page's entries after a
+        # long 3,000-page scroll fills the byte budget.
+        self._keys_by_page: dict[int, set[Hashable]] = {}
 
     def __bool__(self) -> bool:
         return bool(self._items)
@@ -52,6 +56,24 @@ class PdfRenderCache:
     def clear(self) -> None:
         self._items.clear()
         self._bytes_used = 0
+        self._keys_by_page.clear()
+
+    def _index_add(self, key: Hashable, meta: PdfRenderMeta) -> None:
+        self._keys_by_page.setdefault(meta.page, set()).add(key)
+
+    def _index_remove(self, key: Hashable, meta: PdfRenderMeta) -> None:
+        bucket = self._keys_by_page.get(meta.page)
+        if bucket is None:
+            return
+        bucket.discard(key)
+        if not bucket:
+            del self._keys_by_page[meta.page]
+
+    def _page_entries(self, page: int):
+        for key in self._keys_by_page.get(page, ()):
+            entry = self._items.get(key)
+            if entry is not None:
+                yield key, entry
 
     def invalidate_document(self, path_key: str) -> None:
         """Remove persisted previews for every version of one document."""
@@ -69,9 +91,9 @@ class PdfRenderCache:
     def restore_previews(self, signature, options, page, generation, dpr100):
         """Reassociate validated pixels with a new load, never an old callback."""
         found = []
-        for key, entry in list(self._items.items()):
-            if (key[0] == "document" and key[1] == signature and key[2] == options
-                    and entry.meta.page == page and entry.meta.dpr100 == dpr100):
+        for key, entry in list(self._page_entries(page)):
+            if (isinstance(key, tuple) and key[0] == "document" and key[1] == signature
+                    and key[2] == options and entry.meta.dpr100 == dpr100):
                 self._items.move_to_end(key)
                 found.append((entry.value, entry.byte_size,
                               replace(entry.meta, generation=generation, kind="preview")))
@@ -100,19 +122,23 @@ class PdfRenderCache:
         old = self._items.pop(key, None)
         if old is not None:
             self._bytes_used -= old.byte_size
+            self._index_remove(key, old.meta)
         if byte_size > self.max_bytes:
             return False
         self._items[key] = _Entry(value, byte_size, meta)
+        self._index_add(key, meta)
         self._bytes_used += byte_size
         while self._bytes_used > self.max_bytes and self._items:
-            _old_key, evicted = self._items.popitem(last=False)
+            old_key, evicted = self._items.popitem(last=False)
             self._bytes_used -= evicted.byte_size
+            self._index_remove(old_key, evicted.meta)
         return key in self._items
 
     def remove(self, key: Hashable) -> None:
         entry = self._items.pop(key, None)
         if entry is not None:
             self._bytes_used -= entry.byte_size
+            self._index_remove(key, entry.meta)
 
     def items_for_page(
         self,
@@ -123,9 +149,8 @@ class PdfRenderCache:
         allowed = set(kinds) if kinds is not None else None
         return [
             (key, entry.value, entry.meta)
-            for key, entry in self._items.items()
+            for key, entry in self._page_entries(page)
             if entry.meta.generation == generation
-            and entry.meta.page == page
             and (allowed is None or entry.meta.kind in allowed)
         ]
 
@@ -142,11 +167,10 @@ class PdfRenderCache:
             return None
         best = None
         best_score = float("inf")
-        for key, entry in self._items.items():
+        for key, entry in self._page_entries(page):
             meta = entry.meta
             if (
                 meta.generation != generation
-                or meta.page != page
                 or meta.kind not in ("page", "preview")
                 or meta.clip is not None
             ):

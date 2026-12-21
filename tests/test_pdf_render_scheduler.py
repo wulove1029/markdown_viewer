@@ -260,7 +260,9 @@ def test_reuse_waits_for_inflight_and_enforces_global_capacity(
     scheduler.invalidate()
     assert scheduler.begin_document(2, quadrant_pdf)
     new_renderer = fake_page_renderer.instances[-1]
-    assert new_renderer is not old_renderer
+    # Same file: rebind the draining snapshot instead of reopening PDFium.
+    assert new_renderer is old_renderer
+    assert scheduler._sessions_by_generation[2] is scheduler._sessions_by_renderer[id(old_renderer)]
     assert not scheduler.has_capacity()
     assert not scheduler.request(_page_spec(generation=2))
     old_renderer.complete(old_renderer.requests[0])
@@ -269,7 +271,7 @@ def test_reuse_waits_for_inflight_and_enforces_global_capacity(
     assert scheduler.request(_page_spec(generation=2))
     scheduler.shutdown()
     assert not scheduler._idle_sessions
-    new_renderer.complete(new_renderer.requests[0])
+    new_renderer.complete(new_renderer.requests[-1])
     assert delivered == []
     assert not scheduler._sessions_by_renderer
 
