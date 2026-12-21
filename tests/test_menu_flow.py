@@ -224,6 +224,7 @@ def test_tab_context_menu_and_export_actions_keep_window_callbacks(
         "關閉分頁",
         "關閉其他分頁",
         "關閉右側分頁",
+        "在右側對照開啟",
         "移至新視窗",
     ]
     close_right = next(

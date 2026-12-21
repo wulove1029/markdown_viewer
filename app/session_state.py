@@ -34,6 +34,7 @@ from .theme import PANEL_WIDTH
 CONTENT_ZOOM_KEY = "content_zoom"
 PDF_ZOOM_KEY = "pdf_zoom"
 SIDEBAR_WIDTH_KEY = "sidebar_width"
+COMPARE_SPLIT_RATIO_KEY = "compare_split_ratio"
 
 DOCUMENT_EDIT_BACKENDS_KEY = "document_edit_backends_v1"
 _DOCUMENT_EDIT_BACKENDS_LIMIT = 300
@@ -206,6 +207,31 @@ def forget_document_edit_backends(paths) -> None:
             changed = True
     if changed:
         _save_document_edit_backends(backends)
+
+
+def load_compare_split_ratio(settings=None) -> float | None:
+    """Return a stored compare-pane ratio, or None when missing/invalid."""
+    settings = settings if settings is not None else QSettings(_ORG, _APP)
+    raw = settings.value(COMPARE_SPLIT_RATIO_KEY)
+    try:
+        ratio = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if ratio != ratio or ratio <= 0.15 or ratio >= 0.85:
+        return None
+    return ratio
+
+
+def save_compare_split_ratio(ratio: float, settings=None) -> None:
+    """Persist the compare splitter ratio without touching tab/session keys."""
+    try:
+        value = float(ratio)
+    except (TypeError, ValueError):
+        return
+    if value != value or value <= 0.15 or value >= 0.85:
+        return
+    settings = settings if settings is not None else QSettings(_ORG, _APP)
+    settings.setValue(COMPARE_SPLIT_RATIO_KEY, value)
 
 
 def restore_geometry(window):

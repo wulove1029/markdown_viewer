@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import (
+    compare_view,
     drafts,
     edit_backend,
     export_actions,
@@ -731,6 +732,7 @@ class MainWindow(QMainWindow):
         )
 
         self._install_shortcuts()
+        compare_view.install(self)
 
         self._build_menu_bar()
         self._reading_tools = ReadingTools(self, settings)
@@ -991,6 +993,18 @@ class MainWindow(QMainWindow):
 
     def _show_command_palette(self):
         self._workspace_controls.show_palette()
+
+    def _toggle_compare_pane(self):
+        return compare_view.toggle_compare_pane(self)
+
+    def _close_compare_pane(self):
+        return compare_view.close_compare_pane(self)
+
+    def _open_tab_in_compare(self, path):
+        return compare_view.open_compare_path(self, path)
+
+    def _toggle_compare_focus(self):
+        return compare_view.toggle_compare_focus(self)
 
     def keyPressEvent(self, event):
         """Close search on an otherwise-unhandled Escape key.
@@ -1294,6 +1308,7 @@ QSplitter::handle:hover {{
             self._update_format_menu_actions()
         if hasattr(self, "_workspace_controls"):
             self._workspace_controls.sync()
+        compare_view.refresh_theme(self)
 
     def _toggle_theme(self):
         session_state.toggle_theme(self)
@@ -6487,4 +6502,5 @@ QSplitter::handle:hover {{
             tag_flow.cancel_metadata(self)
             self._text_loader.cancel()
             self._renderer.deactivate()
+            compare_view.release(self)
             super().closeEvent(event)
