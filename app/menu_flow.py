@@ -170,6 +170,9 @@ def build_menu_bar(self):
     )
     tools_menu.addAction(act("編輯 Mermaid 圖表...", self._edit_mermaid_diagram))
     tools_menu.addAction(act("插入 Mermaid 圖表...", self._insert_mermaid_diagram))
+    tools_menu.addSeparator()
+    tools_menu.addAction(act("複製 Tangram 連結", self._copy_tangram_link))
+    tools_menu.addAction(act("在 Tangram 中開啟", self._open_in_tangram))
 
     settings_menu = bar.addMenu(t("menu.settings"))
     settings_menu.addAction(act(t("menu.settings.preferences"), self._open_preferences))

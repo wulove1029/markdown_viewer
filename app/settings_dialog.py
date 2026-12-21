@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -74,6 +75,11 @@ from .settings_store import APP as _APP
 
 # ── constants (must match window.py originals) ──────────────────────────
 from .settings_store import ORG as _ORG
+from .tangram_links import (
+    DEFAULT_TANGRAM_BASE_URL,
+    TANGRAM_BASE_URL_KEY,
+    normalize_tangram_base_url,
+)
 from .translate import (
     DEEPL_KEY,
     PROVIDER_KEY,
@@ -622,6 +628,23 @@ class SettingsDialog(QDialog):
         excluded_layout.addWidget(self._excluded_folders_edit)
         form.addRow(excluded_group)
 
+        tangram_base = str(
+            settings.value(TANGRAM_BASE_URL_KEY, DEFAULT_TANGRAM_BASE_URL) or ""
+        )
+        self._tangram_base_url_edit = QLineEdit(tangram_base)
+        self._tangram_base_url_edit.setPlaceholderText(
+            "https://tangram.tms-lab.online"
+        )
+        self._tangram_base_url_edit.setAccessibleName("Tangram 基底網址")
+        form.addRow("Tangram 基底網址", self._tangram_base_url_edit)
+        tangram_hint = QLabel(
+            "空白表示尚未設定。只接受 http 或 https，"
+            "例如 https://tangram.tms-lab.online。"
+            "文件可用 front matter 的 tangram_url 或 tangram_id 連回 Tangram。"
+        )
+        tangram_hint.setWordWrap(True)
+        form.addRow("", tangram_hint)
+
         return page
 
     def _build_translate_tab(self, settings: QSettings) -> QWidget:
@@ -718,6 +741,16 @@ class SettingsDialog(QDialog):
         """Collect changed values, persist to QSettings, and close."""
         settings = QSettings(_ORG, _APP)
 
+        tangram_base = normalize_tangram_base_url(self._tangram_base_url_edit.text())
+        if tangram_base is None:
+            QMessageBox.warning(
+                self,
+                "Tangram 基底網址無效",
+                "Tangram 基底網址只接受 http 或 https，"
+                "或留空表示尚未設定。",
+            )
+            return
+
         # Appearance
         theme = self._theme_combo.currentData()
         zoom = self._zoom_combo.currentData()
@@ -769,6 +802,8 @@ class SettingsDialog(QDialog):
         settings.setValue("daily_note_template", daily_note_template)
         settings.setValue("templates_folder", templates_folder)
         settings.setValue(EXCLUDED_FOLDERS_KEY, excluded_folders)
+        self.results[TANGRAM_BASE_URL_KEY] = tangram_base
+        settings.setValue(TANGRAM_BASE_URL_KEY, tangram_base)
 
         # Translation
         provider = self._translate_provider_combo.currentData()

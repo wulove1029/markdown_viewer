@@ -120,6 +120,14 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 06:20 — Phase 3 Wave 3.0：合併 main（Tangram 雙向連結）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #15 與 `main` 的 `aa54738`（Phase 3 Wave 3.2 Tangram 雙向連結）衝突：`pyproject.toml` mypy 目標、`AI協作/AI_協作進度.md` 進度紀錄頂部。`app/menu_flow.py` 與 `app/settings_dialog.py` 自動合併。
+- 兩邊都保留：mypy 同時列入 `app/i18n.py` 與 `app/tangram_links.py`。工具選單保留「複製 Tangram 連結」「在 Tangram 中開啟」；偏好設定同時保留 `ui_language` 與 `tangram_base_url`。進度紀錄本合併節在上，其後保留本 PR 的 i18n 節與 `main` 的 Wave 3.2 節。
+- **驗證**（Linux／Python 3.13.18）：`ruff check .` 通過。`mypy --platform win32` → 25 source files, no issues。`python scripts/check_i18n.py` → catalogs OK。`pytest tests/test_i18n.py tests/test_tangram_links.py tests/test_settings_dialog.py tests/test_settings_dialog_theme.py tests/test_menu_flow.py tests/test_window_integration.py` → 249 passed。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #15。
+
 ### 2026-12-21 06:10 — Phase 3 Wave 3.0：i18n 基礎（zh-TW / en）〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
@@ -135,6 +143,29 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
   - `pytest tests/test_i18n.py tests/test_settings_dialog.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_pdf_export.py tests/test_release_validation.py tests/test_vditor_glue_js.py` → 274 passed, 4 skipped。
   - 全套 `pytest tests/` 在 Linux 有既有 Windows 路徑／Watchdog 失敗與一次 Qt segfault；與本波 i18n 無關，交 Windows CI 驗收。
 **→ 下一棒**：無，待 Windows CI 與使用者審閱。
+
+### 2026-12-21 05:55 — Phase 3 Wave 3.2：合併 main（menu_flow）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #14 與 `main` 的 `55689cf`（Phase 2A 抽出 `app/menu_flow.py`）衝突：`app/window.py` 選單建構、`pyproject.toml` mypy 目標、`AI協作/AI_協作進度.md` 進度紀錄頂部。
+- 兩邊都保留：`MainWindow._build_menu_bar` 仍轉呼叫 `menu_flow.build_menu_bar`；「複製 Tangram 連結」「在 Tangram 中開啟」改接到 `app/menu_flow.py:172-175` 工具選單。mypy 同時列入 `app/menu_flow.py` 與 `app/tangram_links.py`。進度紀錄本合併節在上，其後保留 Wave 3.2 實作節與 `main` 的 menu_flow 節。
+- **驗證**（Linux／Python 3.13.18）：`pytest tests/test_tangram_links.py tests/test_frontmatter*.py tests/test_settings_dialog.py tests/test_menu_flow.py` → 82 passed。`ruff check .` 通過。`mypy --platform win32` → 24 source files, no issues。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #14。
+
+### 2026-12-21 05:50 — Phase 3 Wave 3.2：Tangram 雙向連結〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/tangram_links.py`：組／解析 Tangram 文章網址（`tangram_url` 優先，否則 `tangram_id` + 設定的基底網址，可加 `#heading`）；只接受 `http`／`https`，拒絕 `javascript:`、`file:`、UNC。以 `PropertiesDocument.update()` 讀寫 `tangram_id`／`tangram_url`，Markdown 本文位元組不變。另提供 `markdownviewer://open?path=&heading=&line=&mode=` 深層連結。
+- `app/url_protocol.py:37-83`：保留既有 path／heading／line 規則與未知查詢參數忽略；新增可選 `mode=preview|source`。`suggest_heading()`（`:95-138`）在標題不完全相符時給最接近建議；`app/window.py:5065-5073` 在找不到標題時顯示該建議。
+- `app/settings_dialog.py:610-625` 行為分頁新增 `tangram_base_url`（預設空白）。`app/window.py:924-926` 工具選單加入「複製 Tangram 連結」「在 Tangram 中開啟」（後者僅在 http／https 通過後呼叫 `QDesktopServices.openUrl`）；命令搜尋會從選單自動收錄。`open_external_path`（`:5788-5819`）套用 `mode`。
+- `pyproject.toml:100` mypy 目標加入 `app/tangram_links.py`。測試：`tests/test_tangram_links.py`。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整基線）：
+  - `pytest tests/test_tangram_links.py tests/test_url_protocol*.py tests/test_frontmatter*.py` → 48 passed（`tests/test_url_protocol*.py` 無對應檔；既有協定測試在 `tests/test_external_entry.py` 與 `tests/test_ipc_protocol_v1.py`）。
+  - `pytest tests/test_settings_dialog.py` 含於後續 75 passed。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 23 source files。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
 
 ### 2026-12-21 05:42 — Phase 2A PR 3：合併 main（可攜式 HTML 匯出）〔已同步〕
 **作者**：Grok（Cloud Agent）
