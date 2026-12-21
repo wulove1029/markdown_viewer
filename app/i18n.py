@@ -1,0 +1,308 @@
+"""Custom UI internationalization for Markdown Viewer.
+
+Qt ``.ts`` / ``.qm`` catalogs and the lupdate/lrelease toolchain are not used.
+Supported languages are Traditional Chinese (``zh-TW``, default fallback) and
+English (``en``).  The persisted setting ``ui_language`` accepts ``system``
+(the default), ``zh-TW``, or ``en``.
+"""
+
+from __future__ import annotations
+
+import locale
+import os
+import re
+from collections.abc import Mapping
+
+SUPPORTED_LANGUAGES: tuple[str, ...] = ("zh-TW", "en")
+DEFAULT_LANGUAGE = "zh-TW"
+SYSTEM_SETTING = "system"
+UI_LANGUAGE_KEY = "ui_language"
+UI_LANGUAGE_DEFAULT = SYSTEM_SETTING
+UI_LANGUAGE_CHOICES: tuple[str, ...] = (SYSTEM_SETTING, "zh-TW", "en")
+
+_PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+# Catalogs are the single source of truth for Wave 3.0 UI strings.  zh-TW
+# values match the existing Traditional Chinese labels so default rendering
+# stays byte-for-byte identical for current tests.
+_ZH_TW: dict[str, str] = {
+    "settings.title": "偏好設定",
+    "settings.tab.appearance": "外觀",
+    "settings.tab.reading": "閱讀",
+    "settings.tab.export": "匯出",
+    "settings.tab.behavior": "行為",
+    "settings.tab.translate": "翻譯",
+    "settings.tab.about": "關於",
+    "settings.ok": "確定",
+    "settings.cancel": "取消",
+    "settings.theme": "主題",
+    "settings.theme.light": "淺色",
+    "settings.theme.dark": "深色",
+    "settings.zoom": "內容縮放",
+    "settings.appearance.hint": "閱讀字級、行寬與紙張色彩可在「閱讀」頁調整。",
+    "settings.language": "介面語言",
+    "settings.language.system": "系統預設",
+    "settings.language.zh_tw": "繁體中文",
+    "settings.language.en": "English",
+    "settings.language.restart": "變更介面語言後，請重新啟動應用程式以套用。",
+    "settings.about.version": "版本　{version}",
+    "menu.file": "檔案(&F)",
+    "menu.edit": "編輯(&E)",
+    "menu.format": "格式(&O)",
+    "menu.view": "檢視(&V)",
+    "menu.tools": "工具(&T)",
+    "menu.settings": "設定(&S)",
+    "menu.help": "說明(&H)",
+    "menu.file.export_pdf": "匯出 PDF…",
+    "menu.file.export_ppt": "匯出 PPT…",
+    "menu.file.export_word": "匯出 Word…",
+    "menu.file.export_html": "匯出 HTML…",
+    "menu.file.export_html_portable": "匯出為可攜式 HTML（單檔）…",
+    "menu.export.powerpoint": "匯出 PowerPoint…",
+    "menu.help.export_diagnostics": "匯出效能診斷…",
+    "menu.settings.preferences": "偏好設定…",
+    "web.language": "zh-TW",
+    "web.editor.loading": "正在載入編輯器…",
+    "web.hello": "你好，{name}",
+}
+
+_EN: dict[str, str] = {
+    "settings.title": "Preferences",
+    "settings.tab.appearance": "Appearance",
+    "settings.tab.reading": "Reading",
+    "settings.tab.export": "Export",
+    "settings.tab.behavior": "Behavior",
+    "settings.tab.translate": "Translate",
+    "settings.tab.about": "About",
+    "settings.ok": "OK",
+    "settings.cancel": "Cancel",
+    "settings.theme": "Theme",
+    "settings.theme.light": "Light",
+    "settings.theme.dark": "Dark",
+    "settings.zoom": "Content zoom",
+    "settings.appearance.hint": "Font size, line width, and paper color are on the Reading page.",
+    "settings.language": "Interface language",
+    "settings.language.system": "System default",
+    "settings.language.zh_tw": "Traditional Chinese",
+    "settings.language.en": "English",
+    "settings.language.restart": "Restart the application to apply the interface language.",
+    "settings.about.version": "Version {version}",
+    "menu.file": "File(&F)",
+    "menu.edit": "Edit(&E)",
+    "menu.format": "Format(&O)",
+    "menu.view": "View(&V)",
+    "menu.tools": "Tools(&T)",
+    "menu.settings": "Settings(&S)",
+    "menu.help": "Help(&H)",
+    "menu.file.export_pdf": "Export PDF…",
+    "menu.file.export_ppt": "Export PPT…",
+    "menu.file.export_word": "Export Word…",
+    "menu.file.export_html": "Export HTML…",
+    "menu.file.export_html_portable": "Export portable HTML (single file)…",
+    "menu.export.powerpoint": "Export PowerPoint…",
+    "menu.help.export_diagnostics": "Export performance diagnostics…",
+    "menu.settings.preferences": "Preferences…",
+    "web.language": "en",
+    "web.editor.loading": "Loading editor…",
+    "web.hello": "Hello, {name}",
+}
+
+_CATALOGS: dict[str, dict[str, str]] = {
+    "zh-TW": _ZH_TW,
+    "en": _EN,
+}
+
+_current_language = DEFAULT_LANGUAGE
+_current_setting = UI_LANGUAGE_DEFAULT
+
+
+def catalogs() -> dict[str, dict[str, str]]:
+    """Return a shallow copy of both language catalogs."""
+    return {lang: dict(table) for lang, table in _CATALOGS.items()}
+
+
+def catalog_for(lang: str) -> dict[str, str]:
+    """Return the catalog for *lang*, falling back to Traditional Chinese."""
+    resolved = lang if lang in _CATALOGS else resolve_language(lang)
+    return dict(_CATALOGS.get(resolved, _CATALOGS[DEFAULT_LANGUAGE]))
+
+
+def placeholder_names(template: str) -> frozenset[str]:
+    """Return ``{name}`` placeholder identifiers found in *template*."""
+    return frozenset(_PLACEHOLDER.findall(template))
+
+
+def _normalize_token(value: str) -> str:
+    return value.strip().replace("_", "-")
+
+
+def _language_from_locale_name(locale_name: str) -> str:
+    token = _normalize_token(locale_name).lower()
+    if not token:
+        return DEFAULT_LANGUAGE
+    primary = token.split("-", 1)[0]
+    if primary == "zh" or token.startswith("zh"):
+        return "zh-TW"
+    return "en"
+
+
+def system_locale_name() -> str:
+    """Best-effort Qt / OS locale name such as ``zh_TW`` or ``en_US``."""
+    try:
+        from PySide6.QtCore import QLocale
+
+        qt_locale = QLocale.system()
+        name = str(qt_locale.name() or "").strip()
+        if name:
+            return name
+        bcp47 = str(qt_locale.bcp47Name() or "").strip()
+        if bcp47:
+            return bcp47
+    except Exception:
+        pass
+    for key in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
+        raw = os.environ.get(key, "").strip()
+        if raw:
+            return raw.split(".", 1)[0]
+    try:
+        current = locale.getlocale()[0]
+        if current:
+            return current
+    except Exception:
+        pass
+    return DEFAULT_LANGUAGE
+
+
+def resolve_language(setting_value: str) -> str:
+    """Resolve a setting or locale token to ``zh-TW`` or ``en``.
+
+    ``system`` reads the Qt/OS locale: any ``zh`` locale becomes ``zh-TW``,
+    every other locale becomes ``en``.  Explicit aliases such as ``zh_TW``,
+    ``zh-Hant``, and ``en-US`` are accepted.  Unknown values fall back to
+    ``zh-TW``.
+    """
+    raw = "" if setting_value is None else str(setting_value).strip()
+    if not raw or raw.lower() == SYSTEM_SETTING:
+        return _language_from_locale_name(system_locale_name())
+    token = _normalize_token(raw)
+    lowered = token.lower()
+    if lowered in {"zh-tw", "zh-hant", "zh"} or lowered.startswith("zh-"):
+        return "zh-TW"
+    if lowered == "en" or lowered.startswith("en-"):
+        return "en"
+    if lowered.startswith("zh"):
+        return "zh-TW"
+    return DEFAULT_LANGUAGE
+
+
+def get_language() -> str:
+    """Return the active language code (``zh-TW`` or ``en``)."""
+    return _current_language
+
+
+def get_language_setting() -> str:
+    """Return the last setting value passed to :func:`set_language`."""
+    return _current_setting
+
+
+def set_language(lang: str) -> str:
+    """Activate *lang* (``system``, ``zh-TW``, ``en``, or a locale alias).
+
+    Returns the resolved language code.
+    """
+    global _current_language, _current_setting
+    raw = UI_LANGUAGE_DEFAULT if lang is None else str(lang).strip()
+    if not raw:
+        raw = UI_LANGUAGE_DEFAULT
+    if raw.lower() == SYSTEM_SETTING:
+        _current_setting = SYSTEM_SETTING
+        _current_language = resolve_language(SYSTEM_SETTING)
+        return _current_language
+    resolved = resolve_language(raw)
+    if raw in UI_LANGUAGE_CHOICES:
+        _current_setting = raw
+    elif resolved in SUPPORTED_LANGUAGES and (
+        _normalize_token(raw).lower().startswith("zh")
+        or _normalize_token(raw).lower().startswith("en")
+    ):
+        _current_setting = resolved
+    else:
+        _current_setting = resolved
+    _current_language = resolved
+    return _current_language
+
+
+def normalize_ui_language_setting(value: object) -> str:
+    """Return a persisted ``ui_language`` value: ``system``, ``zh-TW``, or ``en``."""
+    raw = "" if value is None else str(value).strip()
+    if not raw or raw.lower() == SYSTEM_SETTING:
+        return SYSTEM_SETTING
+    token = _normalize_token(raw).lower()
+    if token in {"zh-tw", "zh-hant", "zh"} or token.startswith("zh"):
+        return "zh-TW"
+    if token == "en" or token.startswith("en-"):
+        return "en"
+    return SYSTEM_SETTING
+
+
+def initialize_from_settings(settings: object | None = None) -> str:
+    """Read ``ui_language`` from QSettings (or *settings*) and activate it."""
+    stored: object = UI_LANGUAGE_DEFAULT
+    try:
+        if settings is None:
+            from .settings_store import settings as load_settings
+
+            settings = load_settings()
+        getter = getattr(settings, "value", None)
+        if callable(getter):
+            stored = getter(UI_LANGUAGE_KEY, UI_LANGUAGE_DEFAULT)
+    except Exception:
+        stored = UI_LANGUAGE_DEFAULT
+    return set_language(normalize_ui_language_setting(stored))
+
+
+def t(key: str, **kwargs: object) -> str:
+    """Translate *key* in the active language with safe fallback.
+
+    Lookup order is the active catalog, then ``zh-TW``, then *key* itself.
+    Formatting errors return the unformatted template so the UI never crashes.
+    """
+    if not isinstance(key, str) or not key:
+        return "" if key is None else str(key)
+    active = _CATALOGS.get(_current_language, _CATALOGS[DEFAULT_LANGUAGE])
+    template = active.get(key)
+    if template is None:
+        template = _CATALOGS[DEFAULT_LANGUAGE].get(key, key)
+    if not kwargs:
+        return template
+    try:
+        return template.format(**kwargs)
+    except (KeyError, ValueError, IndexError):
+        return template
+
+
+def get_vditor_lang(lang: str | None = None) -> str:
+    """Map an app language to Vditor's ``zh_TW`` / ``en_US`` codes."""
+    if lang is None:
+        resolved = _current_language
+    else:
+        token = _normalize_token(str(lang))
+        lowered = token.lower()
+        if lowered in {"zh-tw", "zh_tw", "zh-hant"} or str(lang) == "zh_TW":
+            return "zh_TW"
+        if lowered in {"en", "en-us", "en_us"} or str(lang) == "en_US":
+            return "en_US"
+        resolved = resolve_language(str(lang))
+    return "en_US" if resolved == "en" else "zh_TW"
+
+
+def get_web_strings(lang: str | None = None) -> dict[str, str]:
+    """Return web-facing strings for *lang* (defaults to the active language)."""
+    if lang is None:
+        resolved = _current_language
+    elif lang in _CATALOGS:
+        resolved = lang
+    else:
+        resolved = resolve_language(lang)
+    catalog: Mapping[str, str] = _CATALOGS.get(resolved, _CATALOGS[DEFAULT_LANGUAGE])
+    return {key: value for key, value in catalog.items() if key.startswith("web.")}

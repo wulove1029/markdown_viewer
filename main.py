@@ -437,6 +437,9 @@ def main():
     app.setApplicationDisplayName(DISPLAY_NAME)
     app.setApplicationVersion(VERSION)
     app.setOrganizationName(ORG)
+    from app.i18n import initialize_from_settings
+
+    initialize_from_settings()
     _setup_logging()
     log.info("Markdown Viewer %s starting", VERSION)
 
