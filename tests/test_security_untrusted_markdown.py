@@ -12,6 +12,7 @@ The WebEngine half is opt-in like the other Chromium suites: set
 
 from __future__ import annotations
 
+import ast
 import http.server
 import json
 import os
@@ -1473,3 +1474,412 @@ def test_preview_toc_link_click_scrolls_to_the_heading(qapp, tmp_path):
         view.close()
         view.deleteLater()
         _wait(150)
+
+
+# ---------------------------------------------------------------------------
+# Wave 1A P2: fragment renderer + Mermaid workspace defense-in-depth
+# ---------------------------------------------------------------------------
+
+_SETHTML_ALLOWLIST = frozenset({"app/global_search.py"})
+_TYPED = QWebEnginePage.NavigationType.NavigationTypeTyped
+_REDIRECT = QWebEnginePage.NavigationType.NavigationTypeRedirect
+_OTHER = QWebEnginePage.NavigationType.NavigationTypeOther
+
+
+def _attr_calls(tree: ast.AST, name: str) -> list[ast.Call]:
+    found: list[ast.Call] = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == name
+        ):
+            found.append(node)
+    return found
+
+
+def _named_calls(tree: ast.AST, name: str) -> list[ast.Call]:
+    """Calls written as ``name(...)`` or ``module.name(...)``."""
+    found: list[ast.Call] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id == name:
+            found.append(node)
+        elif isinstance(func, ast.Attribute) and func.attr == name:
+            found.append(node)
+    return found
+
+
+def test_app_webengine_sethtml_is_paired_with_remote_file_guard():
+    """Every WebEngine setHtml in app/ must sit next to the UNC request guard."""
+    missing: list[str] = []
+    seen: list[str] = []
+    for path in sorted((_ROOT / "app").glob("*.py")):
+        rel = path.relative_to(_ROOT).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        if not _attr_calls(tree, "setHtml"):
+            continue
+        seen.append(rel)
+        if rel in _SETHTML_ALLOWLIST:
+            continue
+        if not _named_calls(tree, "install_remote_file_guard"):
+            missing.append(rel)
+    assert "app/global_search.py" in seen
+    assert "app/fragment_render.py" in seen
+    assert "app/mermaid_workspace.py" in seen
+    assert "app/renderer.py" in seen
+    assert "app/wysiwyg_view.py" in seen
+    assert missing == []
+
+
+def test_renderer_page_load_keeps_remote_file_guard():
+    """Large previews still navigate with QWebEnginePage.load on the guarded page."""
+    path = _ROOT / "app" / "renderer.py"
+    source = path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename="app/renderer.py")
+    assert "class _DocumentPage" in source
+    assert _named_calls(tree, "install_remote_file_guard")
+    page_loads = []
+    for node in _attr_calls(tree, "load"):
+        func = node.func
+        if (
+            isinstance(func, ast.Attribute)
+            and isinstance(func.value, ast.Call)
+            and isinstance(func.value.func, ast.Attribute)
+            and func.value.func.attr == "page"
+        ):
+            page_loads.append(node)
+    assert page_loads, "renderer.py no longer calls self.page().load(...)"
+
+
+def _assert_csp_before_script(html: str) -> None:
+    policy = _csp_of(html)
+    for directive in _PREVIEW_DIRECTIVES:
+        assert directive in policy
+    assert "script-src" not in policy and "default-src" not in policy
+    script_at = html.find("<script")
+    assert script_at != -1
+    assert html.index("Content-Security-Policy") < script_at
+
+
+def test_fragment_html_carries_preview_csp_before_any_script():
+    from app.fragment_render import FragmentRenderer
+
+    fragment = object.__new__(FragmentRenderer)
+    for kind, source in (("mermaid", "graph TD\nA-->B"), ("math", "x^2")):
+        html, _selector = fragment._build_html(kind, source)
+        _assert_csp_before_script(html)
+
+
+def test_mermaid_preview_html_carries_preview_csp_before_any_script():
+    from app.mermaid_render import build_export_html, build_preview_html
+
+    _assert_csp_before_script(build_preview_html("graph TD\nA-->B"))
+    _assert_csp_before_script(build_export_html("graph TD\nA-->B"))
+
+
+def _assert_one_shot_page_blocks_unexpected_navigation(page) -> None:
+    data_url = QUrl("data:text/html,x")
+    # Without the declared load, even the setHtml-shaped navigation is refused.
+    assert page.acceptNavigationRequest(data_url, _TYPED, True) is False
+    page.expect_load()
+    # Qt reports setHtml(..., file:// base) as main-frame Typed + data:.
+    assert page.acceptNavigationRequest(data_url, _TYPED, True) is True
+    # The allowance is one-shot.
+    assert page.acceptNavigationRequest(data_url, _TYPED, True) is False
+
+    blocked = (
+        (QUrl("https://example.invalid/x"), _CLICK, True),
+        (QUrl("https://example.invalid/x"), _TYPED, True),
+        (QUrl("file:///C:/notes/a.md"), _CLICK, True),
+        (QUrl("file:///C:/notes/a.md"), _TYPED, True),
+        (QUrl("data:text/html,redirect"), _REDIRECT, True),
+        (QUrl("data:text/html,other"), _OTHER, True),
+        (QUrl("data:text/html,sub"), _TYPED, False),
+        (QUrl("about:blank"), _TYPED, True),
+    )
+    page.expect_load()
+    for url, nav_type, main_frame in blocked:
+        assert page.acceptNavigationRequest(url, nav_type, main_frame) is False, (
+            url.toString(), nav_type, main_frame)
+    # A blocked attempt must not consume a later declared load.
+    assert page.acceptNavigationRequest(data_url, _TYPED, True) is True
+
+
+def test_fragment_page_navigation_allows_only_declared_sethtml(qapp):
+    from app.fragment_render import _FragmentPage
+
+    page = _FragmentPage()
+    try:
+        _assert_one_shot_page_blocks_unexpected_navigation(page)
+        assert page._remote_file_guard is not None
+    finally:
+        page.deleteLater()
+
+
+def test_mermaid_preview_page_navigation_allows_only_declared_sethtml(qapp):
+    from app.mermaid_workspace import _MermaidPreviewPage
+
+    page = _MermaidPreviewPage()
+    try:
+        _assert_one_shot_page_blocks_unexpected_navigation(page)
+        assert page._remote_file_guard is not None
+    finally:
+        page.deleteLater()
+
+
+def test_fragment_renderer_javascript_cannot_open_windows(qapp):
+    from app.fragment_render import FragmentRenderer, _FragmentPage
+
+    fragment = FragmentRenderer()
+    try:
+        assert isinstance(fragment._page, _FragmentPage)
+        settings = fragment._page.settings()
+        assert not settings.testAttribute(
+            QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows)
+        assert settings.testAttribute(
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls)
+    finally:
+        fragment.cleanup()
+
+
+def test_mermaid_workspace_javascript_cannot_open_windows(qapp):
+    from app.mermaid_workspace import MermaidWorkspaceDialog, _MermaidPreviewPage
+
+    dialog = MermaidWorkspaceDialog(source="graph TD\nA-->B")
+    try:
+        page = dialog._preview.page()
+        assert isinstance(page, _MermaidPreviewPage)
+        settings = page.settings()
+        assert not settings.testAttribute(
+            QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows)
+        assert settings.testAttribute(
+            QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls)
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+def test_mermaid_workspace_preview_base_url_is_assets_dir(qapp):
+    from app.mermaid_workspace import ASSETS_DIR, MermaidWorkspaceDialog
+
+    dialog = MermaidWorkspaceDialog(source="graph TD\nA-->B")
+    captured: list[QUrl] = []
+    original = dialog._preview.setHtml
+
+    def capture(html, base_url=None):
+        captured.append(QUrl(base_url) if base_url is not None else QUrl())
+        if base_url is None:
+            return original(html)
+        return original(html, base_url)
+
+    dialog._preview.setHtml = capture
+    try:
+        dialog._render_preview(sync_canvas=False)
+        assert captured, "preview never called setHtml"
+        expected = QUrl.fromLocalFile(str(ASSETS_DIR) + "/")
+        assert captured[-1].toString() == expected.toString()
+        cwd_base = QUrl.fromLocalFile(str(Path.cwd()) + "/")
+        if ASSETS_DIR.resolve() != Path.cwd().resolve():
+            assert captured[-1].toString() != cwd_base.toString()
+        text = (_ROOT / "app" / "mermaid_workspace.py").read_text(encoding="utf-8")
+        assert "Path.cwd()" not in text
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+@_webengine
+def test_fragment_renderer_mermaid_and_katex_png_regression(qapp):
+    from PySide6.QtGui import QImage
+
+    from app.fragment_render import FragmentRenderer
+
+    fragment = FragmentRenderer()
+    try:
+        mermaid_png = fragment.provide("mermaid", "flowchart LR\nA[Complete]-->B[Fragment]")
+        assert mermaid_png is not None
+        mermaid_image = QImage(str(mermaid_png))
+        assert not mermaid_image.isNull()
+        assert mermaid_image.width() > 40 and mermaid_image.height() > 10
+
+        math_png = fragment.provide("math", "E=mc^2")
+        assert math_png is not None
+        math_image = QImage(str(math_png))
+        assert not math_image.isNull()
+        assert math_image.width() > 10 and math_image.height() > 8
+    finally:
+        fragment.cleanup()
+
+
+@_webengine
+def test_fragment_renderer_unc_image_is_blocked_by_remote_file_guard(qapp, monkeypatch):
+    decisions = _record_guard_decisions(monkeypatch)
+    from app.fragment_render import FragmentRenderer
+
+    fragment = FragmentRenderer()
+    loaded = {"ok": None}
+    try:
+        fragment._page.loadFinished.connect(lambda ok: loaded.__setitem__("ok", bool(ok)))
+        html = (
+            "<!doctype html><html><head><meta charset='utf-8'></head><body>"
+            '<img src="file://127.0.0.1/C$/Windows/Web/Wallpaper/Windows/img0.jpg">'
+            "</body></html>"
+        )
+        fragment._page.expect_load()
+        fragment._page.setHtml(html, fragment._base)
+        assert _until(lambda: loaded["ok"] is not None, 15000)
+        assert _until(lambda: any(
+            url.startswith("file://127.0.0.1/") and blocked
+            for url, blocked in decisions), 5000), decisions
+        widths = json.loads(fragment._run(
+            lambda finish, _teardown: fragment._page.runJavaScript(
+                "JSON.stringify(Array.from(document.images).map(function(i){"
+                "return i.naturalWidth;}))",
+                lambda value: finish(value if isinstance(value, str) else "[]"),
+            ),
+            5000,
+        ) or "[]")
+        assert widths and all(width == 0 for width in widths), widths
+    finally:
+        fragment.cleanup()
+
+
+@_webengine
+def test_mermaid_workspace_click_directive_cannot_navigate(qapp):
+    from app.mermaid_workspace import MermaidWorkspaceDialog
+
+    dialog = MermaidWorkspaceDialog(
+        source=(
+            "graph TD\n"
+            "A[CLICKME]-->B[other]\n"
+            'click A href "https://example.invalid/from-mermaid"\n'
+        )
+    )
+    try:
+        dialog.resize(1000, 700)
+        dialog.show()
+        assert _until(lambda: _eval(
+            dialog._preview, "document.querySelectorAll('#diagram svg').length") == 1,
+            20000), dialog._status.text()
+        before = _eval(dialog._preview, "location.href")
+        _eval(dialog._preview, (
+            "document.querySelectorAll('#diagram svg a, #diagram svg .node,"
+            "#diagram svg .clickable').forEach(function(n){"
+            "n.dispatchEvent(new MouseEvent('click',"
+            "{bubbles:true,cancelable:true,view:window}));});"
+            "var a=document.querySelector('#diagram svg a'); if(a) a.click();"
+            "1;"))
+        _wait(1500)
+        after = _eval(dialog._preview, "location.href")
+        assert after == before
+        assert "example.invalid" not in (after or "")
+        assert dialog._preview.page().acceptNavigationRequest(
+            QUrl("https://example.invalid/from-mermaid"), _CLICK, True) is False
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        _wait(150)
+
+
+@_webengine
+def test_mermaid_workspace_init_loose_cannot_downgrade_or_execute(qapp):
+    from app.mermaid_workspace import MermaidWorkspaceDialog
+
+    dialog = MermaidWorkspaceDialog(
+        source=(
+            '%%{init:{"securityLevel":"loose"}}%%\n'
+            "graph TD\n"
+            "A-->B\n"
+            'click A call alert(1)\n'
+        )
+    )
+    try:
+        dialog.resize(1000, 700)
+        dialog.show()
+        assert _until(lambda: _eval(
+            dialog._preview,
+            "!!(window.mermaid && document.querySelector('#diagram svg, #message'))",
+        ) is True, 20000), dialog._status.text()
+        level = _eval(dialog._preview, (
+            "window.mermaid && mermaid.mermaidAPI"
+            " ? mermaid.mermaidAPI.getConfig().securityLevel : ''"))
+        assert level == "strict", level
+        executed = _eval(dialog._preview, (
+            "(function(){window.__pw_loose=0;"
+            "try{var n=document.querySelector('#diagram svg .node');"
+            "if(n) n.dispatchEvent(new MouseEvent('click',"
+            "{bubbles:true,cancelable:true,view:window}));}"
+            "catch(e){}"
+            "return window.__pw_loose;})()"))
+        _wait(500)
+        assert executed in (0, "0", None) or _eval(
+            dialog._preview, "window.__pw_loose") in (0, None)
+        href = _eval(dialog._preview, "location.href") or ""
+        assert "example.invalid" not in href
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        _wait(150)
+
+
+@_webengine
+def test_mermaid_workspace_unc_image_label_is_blocked_by_guard(qapp, monkeypatch):
+    decisions = _record_guard_decisions(monkeypatch)
+    from app.mermaid_workspace import MermaidWorkspaceDialog
+
+    dialog = MermaidWorkspaceDialog(
+        source=(
+            "graph TD\n"
+            f"A[\"<img src='//./UNC/{_ADMIN_IMAGE}'>\"]-->B\n"
+            f"C[\"<img src='file://127.0.0.1/C$/Windows/Web/Wallpaper/Windows/img0.jpg'>\"]-->B\n"
+        )
+    )
+    try:
+        dialog.resize(1000, 700)
+        dialog.show()
+        assert _until(lambda: _eval(
+            dialog._preview,
+            "document.querySelectorAll('#diagram svg').length") == 1
+            or _eval(dialog._preview, "window.__mermaidStatus && window.__mermaidStatus.ready")
+            is True, 20000), dialog._status.text()
+        _wait(1500)
+        widths = _unc_image_widths(dialog._preview)
+        if widths:
+            assert all(width == 0 for width in widths), widths
+        if decisions:
+            # Chromium hands //./UNC/... over as an empty QUrl; the guard
+            # fails closed. No UNC / 127.0.0.1 file request may be allowed.
+            assert not [d for d in decisions if not d[1] and (
+                (d[0].startswith("file:") and (
+                    "UNC" in d[0] or "127.0.0.1" in d[0])) or not d[0])]
+            assert any(blocked and (not url or "UNC" in url or "127.0.0.1" in url)
+                       for url, blocked in decisions), decisions
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        _wait(150)
+
+
+@_webengine
+def test_mermaid_workspace_normal_diagram_rendering_regression(qapp):
+    from app.mermaid_workspace import MermaidWorkspaceDialog
+
+    dialog = MermaidWorkspaceDialog(source="graph TD\nA[Start]-->B[Done]")
+    try:
+        dialog.resize(1000, 700)
+        dialog.show()
+        assert _until(lambda: _eval(
+            dialog._preview, "document.querySelectorAll('#diagram svg').length") == 1,
+            20000), dialog._status.text()
+        assert _eval(dialog._preview, "document.querySelectorAll('#diagram svg').length") == 1
+        href = _eval(dialog._preview, "location.href") or ""
+        assert href.startswith("file:")
+        assert "assets" in href.replace("\\", "/").lower()
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        _wait(150)
+

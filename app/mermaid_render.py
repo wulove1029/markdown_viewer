@@ -7,9 +7,11 @@ from html import escape
 from pathlib import Path
 
 from .theme import ThemeName
+from .web_security import PREVIEW_CSP, csp_meta
 
 _ASSETS_DIR = Path(__file__).parent.parent / "assets"
 _MERMAID_JS = _ASSETS_DIR / "mermaid.min.js"
+_PREVIEW_CSP_META = csp_meta(PREVIEW_CSP)
 
 
 def mermaid_asset_exists() -> bool:
@@ -56,6 +58,7 @@ def _build_html(source: str, theme: ThemeName | str, *, export: bool) -> str:
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+{_PREVIEW_CSP_META}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 html, body {{
@@ -196,7 +199,7 @@ def preview_error_html(message: str, theme: ThemeName | str = "light") -> str:
     fg = "#ffb8b0" if dark else "#b42318"
     return f"""<!doctype html>
 <html lang="zh-Hant">
-<head><meta charset="utf-8"></head>
+<head><meta charset="utf-8">{_PREVIEW_CSP_META}</head>
 <body style="margin:0;padding:20px;background:{bg};color:{fg};
 font-family:'Segoe UI','Microsoft JhengHei UI',sans-serif;">
 <pre style="white-space:pre-wrap">{safe}</pre>

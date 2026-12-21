@@ -120,6 +120,21 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 03:42 — Wave 1A P2：WebEngine 縱深防禦（fragment / Mermaid workspace）〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- `app/fragment_render.py`：新增 `_FragmentPage`，`expect_load()` 只放行一次 main-frame `NavigationTypeTyped` + `data:` 的 `setHtml`（本機 Qt 6.11 實測 `setHtml(..., file:// base)` 即為此組合）；`JavascriptCanOpenWindows=False`；`install_remote_file_guard`；HTML `<head>` 在任何 `<script` 前插入 `csp_meta(PREVIEW_CSP)`。
+- `app/mermaid_workspace.py`：新增 `_MermaidPreviewPage`，`setPage` 後才連接 `loadFinished`；同樣關閉彈窗、掛 remote-file guard、`expect_load()`；`baseUrl` 由 `Path.cwd()` 改為 `ASSETS_DIR`。
+- `app/mermaid_render.py`：preview / export / error HTML 插入 `PREVIEW_CSP`；腳本仍以 `mermaid.min.js` 的絕對 `file:` URI 載入，無 cwd 相對路徑。
+- `tests/test_security_untrusted_markdown.py`：AST 掃描 `app/*.py` 的 `setHtml` 必須搭配 guard（`global_search.py` 的 `QTextDocument.setHtml` 除外）；導航／CSP／`JavascriptCanOpenWindows`／`ASSETS_DIR` 單元測試；`RUN_WEBENGINE_TESTS=1` 覆蓋 fragment PNG、UNC 圖、Mermaid click／loose init／UNC label 與正常轉譯。
+- **驗證**（Linux／Python 3.13.18／PySide6 6.11.2；Windows CI 為完整驗收）：
+  - `pytest tests/test_security_untrusted_markdown.py`（`RUN_WEBENGINE_TESTS=1`）→ 195 passed。
+  - `pytest tests/test_diagram_loading_webengine.py tests/test_fragment_render.py tests/test_mermaid_render.py tests/test_diagram_loading.py tests/test_mermaid_workspace_theme.py` → 29 passed。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 19 source files。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
+
 ### 2026-12-21 03:10 — Wave 1A P1：DeepL API Key DPAPI 加密與明文遷移〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

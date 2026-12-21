@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QMimeData, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWebEngineCore import QWebEngineSettings
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QApplication,
@@ -54,6 +54,38 @@ from .theme import (
     svg_icon,
     toolbar_stylesheet,
 )
+from .web_security import install_remote_file_guard
+
+ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
+
+
+class _MermaidPreviewPage(QWebEnginePage):
+    """Live Mermaid preview: only the declared ``setHtml`` load may navigate.
+
+    Same one-shot contract as ``fragment_render._FragmentPage``: Qt reports
+    ``setHtml`` with a ``file://`` base URL as main-frame
+    ``NavigationTypeTyped`` to ``data:``.  Mermaid ``click`` directives,
+    redirects and sub-frame navigations are refused.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._load_pending = False
+        self._remote_file_guard = install_remote_file_guard(self)
+
+    def expect_load(self) -> None:
+        self._load_pending = True
+
+    def acceptNavigationRequest(self, url, nav_type, is_main_frame):  # Qt override
+        if (
+            is_main_frame
+            and self._load_pending
+            and nav_type == QWebEnginePage.NavigationType.NavigationTypeTyped
+            and url.scheme() == "data"
+        ):
+            self._load_pending = False
+            return True
+        return False
 
 
 def _looks_like_flowchart(source: str) -> bool:
@@ -351,9 +383,17 @@ class MermaidWorkspaceDialog(QDialog):
 
         self._preview = QWebEngineView()
         self._preview.setObjectName("mermaidPreview")
-        self._preview.settings().setAttribute(
+        preview_page = _MermaidPreviewPage(self._preview)
+        preview_settings = preview_page.settings()
+        preview_settings.setAttribute(
             QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True
         )
+        preview_settings.setAttribute(
+            QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, False
+        )
+        # Bind the custom page before loadFinished so the signal is the
+        # guarded page's, not the view's temporary default page.
+        self._preview.setPage(preview_page)
         self._preview.page().loadFinished.connect(self._on_preview_loaded)
 
         left = QWidget()
@@ -503,7 +543,11 @@ class MermaidWorkspaceDialog(QDialog):
         if sync_canvas and not self._syncing:
             self._sync_canvas_from_source()
         html = build_preview_html(self.source(), self._effective_preview_theme())
-        self._preview.setHtml(html, QUrl.fromLocalFile(str(Path.cwd()) + "/"))
+        page = self._preview.page()
+        expect_load = getattr(page, "expect_load", None)
+        if expect_load is not None:
+            expect_load()
+        self._preview.setHtml(html, QUrl.fromLocalFile(str(ASSETS_DIR) + "/"))
 
     def _sync_canvas_from_source(self):
         source = self.source()
