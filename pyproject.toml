@@ -96,7 +96,7 @@ files = [
     "app/library_content.py", "app/search_index.py", "app/web_security.py",
     "app/cli_export.py", "app/library_watch.py", "app/pdf_tounicode.py",
     "app/worker_relay.py", "app/agent_bundle.py", "app/agent_stop.py",
-    "app/export_image_fetch.py",
+    "app/export_image_fetch.py", "app/secret_store.py",
 ]
 
 [[tool.mypy.overrides]]

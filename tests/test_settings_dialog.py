@@ -1,6 +1,7 @@
 """Unit tests for app.settings_dialog (pure-logic, no real GUI)."""
 
 import os
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 
 from app import edit_backend
 from app import settings_dialog as settings_dialog_mod
+from app.secret_store import load_deepl_key
 from app.settings_dialog import SettingsDialog, _bool_from_qsettings
 
 _ORG = "markdown-viewer"
@@ -324,7 +326,14 @@ class TestSettingsDialogTranslateTab:
         s = settings_dialog_mod.QSettings(_ORG, _APP)
         assert s.value("translate_provider") == "google"
         assert s.value("translate_target_lang") == "en"
-        assert s.value("translate_deepl_key") == "secret:fx"
+        raw_key = str(s.value("translate_deepl_key") or "")
+        if sys.platform == "win32":
+            assert raw_key.startswith("dpapi:v1:")
+            assert "secret:fx" not in raw_key
+            assert load_deepl_key(s) == "secret:fx"
+        else:
+            assert raw_key == "secret:fx"
+            assert load_deepl_key(s) == "secret:fx"
 
         reopened = SettingsDialog(None)
         assert reopened._translate_provider_combo.currentData() == "google"
