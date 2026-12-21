@@ -120,6 +120,21 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 05:50 — Phase 3 Wave 3.2：Tangram 雙向連結〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/tangram_links.py`：組／解析 Tangram 文章網址（`tangram_url` 優先，否則 `tangram_id` + 設定的基底網址，可加 `#heading`）；只接受 `http`／`https`，拒絕 `javascript:`、`file:`、UNC。以 `PropertiesDocument.update()` 讀寫 `tangram_id`／`tangram_url`，Markdown 本文位元組不變。另提供 `markdownviewer://open?path=&heading=&line=&mode=` 深層連結。
+- `app/url_protocol.py:37-83`：保留既有 path／heading／line 規則與未知查詢參數忽略；新增可選 `mode=preview|source`。`suggest_heading()`（`:95-138`）在標題不完全相符時給最接近建議；`app/window.py:5065-5073` 在找不到標題時顯示該建議。
+- `app/settings_dialog.py:610-625` 行為分頁新增 `tangram_base_url`（預設空白）。`app/window.py:924-926` 工具選單加入「複製 Tangram 連結」「在 Tangram 中開啟」（後者僅在 http／https 通過後呼叫 `QDesktopServices.openUrl`）；命令搜尋會從選單自動收錄。`open_external_path`（`:5788-5819`）套用 `mode`。
+- `pyproject.toml:100` mypy 目標加入 `app/tangram_links.py`。測試：`tests/test_tangram_links.py`。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整基線）：
+  - `pytest tests/test_tangram_links.py tests/test_url_protocol*.py tests/test_frontmatter*.py` → 48 passed（`tests/test_url_protocol*.py` 無對應檔；既有協定測試在 `tests/test_external_entry.py` 與 `tests/test_ipc_protocol_v1.py`）。
+  - `pytest tests/test_settings_dialog.py` 含於後續 75 passed。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 23 source files。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
+
 ### 2026-12-21 05:26 — Phase 3 Wave 3.1：合併 main（zoom_flow）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步
