@@ -50,10 +50,14 @@ class CommandPalette(QDialog):
         layout = QVBoxLayout(self)
         self.query = QLineEdit()
         self.query.setPlaceholderText("輸入操作名稱，例如：儲存、表格、專注…")
-        self.query.setAccessibleName("搜尋命令")
+        from .accessibility import apply_widget_tab_order
+        from .i18n import t
+
+        self.query.setAccessibleName(t("a11y.palette.input"))
         self.query.setClearButtonEnabled(True)
         self.results = QListWidget()
-        self.results.setAccessibleName("符合的命令")
+        self.results.setAccessibleName(t("a11y.palette.results"))
+        apply_widget_tab_order(self.query, self.results)
         self.results.setUniformItemSizes(True)
         self.hint = QLabel("↑↓ 選擇 · Enter 執行 · Esc 返回")
         layout.addWidget(self.query)

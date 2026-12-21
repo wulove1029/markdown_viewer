@@ -749,6 +749,10 @@ class MainWindow(QMainWindow):
         self._load_user_css()
         self._apply_theme()
         self._refresh_tags_panel()
+        # Accessibility: apply tab order and accessible names once layout is set.
+        from . import accessibility as _a11y
+        _a11y.apply_main_window_tab_order(self)
+        _a11y.set_accessible_names_main_window(self)
         # Bind the delayed check to this window so closing it during startup
         # cancels the callback instead of invoking a deleted Python wrapper.
         QTimer.singleShot(2000, self, self._check_updates_silent)
@@ -973,7 +977,10 @@ class MainWindow(QMainWindow):
         )
 
     def _show_shortcuts(self):
-        ShortcutDialog(self._theme, self).exec()
+        from .accessibility import exec_with_focus_restore
+
+        dialog = ShortcutDialog(self._theme, self)
+        exec_with_focus_restore(dialog)
 
     def _toggle_focus_workspace(self):
         self._workspace_controls.toggle_focus()

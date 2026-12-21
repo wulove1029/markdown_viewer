@@ -256,7 +256,10 @@ class WorkspaceControls(QObject):
         ranks = {label: index for index, label in enumerate(recent)}
         entries.sort(key=lambda entry: ranks.get(entry[0], len(ranks)))
         dialog = CommandPalette(entries, window)
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected_action:
+        from .accessibility import exec_with_focus_restore
+
+        accepted = exec_with_focus_restore(dialog) == QDialog.DialogCode.Accepted
+        if accepted and dialog.selected_action:
             action = dialog.selected_action
             label = next((label for label, candidate in entries if candidate is action), "")
             self.settings.setValue(

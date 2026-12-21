@@ -120,6 +120,12 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 07:25 — Phase 3 Wave 3.5：合併 main（i18n／對照／跨文件取代）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- 本分支與 `main` 的 `02bf360`（Wave 3.0–3.4）衝突。保留 main 的 `app/i18n.py`、`scripts/check_i18n.py`、對照窗格與跨文件取代快捷鍵（`view.compare_toggle`、`view.compare_focus`、`search.replace_library`）。無障礙字串以 `a11y.*` 併入既有 catalog。主視窗不再用比較窗格空殼蓋掉 `compare_view`。
+**→ 下一棒**：無，待使用者審閱 PR #18。
+
 ### 2026-12-21 06:35 — Phase 3 Wave 3.4：合併 main（唯讀對照窗格）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步
@@ -209,7 +215,6 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
   - `ruff check .` → All checks passed。
   - `mypy --platform win32` → Success: no issues found in 23 source files。
 **→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
-
 ### 2026-12-21 05:42 — Phase 2A PR 3：合併 main（可攜式 HTML 匯出）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

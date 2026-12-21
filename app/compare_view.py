@@ -188,8 +188,12 @@ class ComparePane(QWidget):
         header_layout.setContentsMargins(8, 4, 8, 4)
         header_layout.setSpacing(6)
 
+        from .i18n import t
+
+        self.setAccessibleName(t("a11y.compare.pane"))
         self._selector = QComboBox(header)
         self._selector.setObjectName("compareDocumentSelector")
+        self._selector.setAccessibleName(t("a11y.compare.selector"))
         self._selector.setMinimumWidth(140)
         self._selector.currentIndexChanged.connect(self._on_selector_changed)
         header_layout.addWidget(self._selector, stretch=1)
@@ -209,6 +213,7 @@ class ComparePane(QWidget):
         self._sync_button.setCheckable(True)
         self._sync_button.setChecked(False)
         self._sync_button.setToolTip("同步捲動（預設關閉）")
+        self._sync_button.setAccessibleName(t("a11y.compare.sync"))
         self._sync_button.toggled.connect(self._on_sync_toggled)
         header_layout.addWidget(self._sync_button)
 
@@ -216,6 +221,7 @@ class ComparePane(QWidget):
         self._close_button.setObjectName("compareCloseButton")
         self._close_button.setText("關閉")
         self._close_button.setToolTip("關閉右側對照視窗 (Esc)")
+        self._close_button.setAccessibleName(t("a11y.compare.close"))
         self._close_button.clicked.connect(self._request_close)
         header_layout.addWidget(self._close_button)
 

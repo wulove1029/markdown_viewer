@@ -451,9 +451,12 @@ class GlobalSearchView(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
 
+        from .accessibility import apply_widget_tab_order
+        from .i18n import t
+
         self._input = QLineEdit()
         self._input.setPlaceholderText("搜尋文件庫文字內容")
-        self._input.setAccessibleName("搜尋文件庫文字內容")
+        self._input.setAccessibleName(t("a11y.global_search.query"))
         self._input.setClearButtonEnabled(True)
         self._input.installEventFilter(self)
         layout.addWidget(self._input)
@@ -468,7 +471,8 @@ class GlobalSearchView(QWidget):
         self._delegate = _SearchResultDelegate(self._list)
         self._list.setItemDelegate(self._delegate)
         self._list.setUniformItemSizes(True)
-        self._list.setAccessibleName("文件庫搜尋結果")
+        self._list.setAccessibleName(t("a11y.global_search.results"))
+        apply_widget_tab_order(self._input, self._list)
         self._list.itemClicked.connect(self._on_item_clicked)
         self._list.itemChanged.connect(self._on_replace_item_changed)
         self._list.installEventFilter(self)
@@ -489,8 +493,19 @@ class GlobalSearchView(QWidget):
         self.apply_theme(LIGHT)
 
     def focus_input(self):
+        from .accessibility import FocusTrap
+
+        self._prior_focus = FocusTrap.capture()
         self._input.setFocus()
         self._input.selectAll()
+
+    def _restore_prior_focus(self) -> bool:
+        trap = getattr(self, "_prior_focus", None)
+        self._prior_focus = None
+        if trap is None:
+            return False
+        trap.release()
+        return True
 
     def set_overlays_provider(
         self, provider: Callable[[], Mapping[str | Path, str]] | None
@@ -565,6 +580,9 @@ class GlobalSearchView(QWidget):
                 return False
         if event.type() == QEvent.Type.KeyPress:
             key = event.key()
+            if key == Qt.Key.Key_Escape and not self._composing:
+                if self._restore_prior_focus():
+                    return True
             if obj is self._input and key == Qt.Key.Key_Down:
                 for row in range(self._list.count()):
                     if self._list.item(row).data(_PATH_ROLE):
@@ -599,7 +617,9 @@ QWidget#globalSearch QLineEdit {{
     min-height: 32px;
     padding: 4px 10px;
 }}
-QWidget#globalSearch QLineEdit:focus {{ border-color: {theme.accent}; }}
+QWidget#globalSearch QLineEdit:focus {{
+    border: 2px solid {theme.accent};
+}}
 QWidget#globalSearch QLabel[muted="true"] {{
     color: {theme.text_muted};
     font-size: 12px;

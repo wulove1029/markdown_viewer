@@ -176,6 +176,11 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
+        from .accessibility import apply_widget_tab_order
+
+        self.setAccessibleName(t("a11y.settings.dialog"))
+
+        apply_widget_tab_order(tabs, buttons)
 
     # ── tab builders ────────────────────────────────────────────────────
 
