@@ -22,12 +22,17 @@ log = logging.getLogger(__name__)
 
 import io
 import struct
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from markdown_it import MarkdownIt
 
+from .export_image_fetch import (
+    REMOTE_IMAGE_MAX_TOTAL_BYTES,
+    REMOTE_IMAGE_TIMEOUT_SECONDS,
+    RemoteImageBudget,
+    load_image_bytes,
+)
 from .md_extensions import is_toc_marker, mark_plugin
 
 try:  # math support matches the viewer's renderer (already a dependency)
@@ -401,8 +406,9 @@ _TITLE_FG = RGBColor(0x1F, 0x1F, 0x1F)
 # Appended to a Mermaid / math source label when rendering was attempted and
 # failed (the Word export does the same with its own wording).
 NOT_RENDERED_NOTE = "（未能轉成圖片）"
-REMOTE_IMAGE_TIMEOUT_SECONDS = 5
-REMOTE_IMAGE_MAX_TOTAL_BYTES = 8 * 1024 * 1024
+# Re-exported from export_image_fetch for existing callers / tests.
+_RemoteImageBudget = RemoteImageBudget
+_ = (REMOTE_IMAGE_MAX_TOTAL_BYTES, REMOTE_IMAGE_TIMEOUT_SECONDS)
 
 
 _MARK_FILL = "FFF3A3"
@@ -502,18 +508,6 @@ def _cell_text(cell_runs) -> str:
 
 def _force_bold(runs) -> list:
     return [Run(r.text, bold=True, italic=r.italic, code=r.code, mark=r.mark) for r in runs]
-
-
-class _RemoteImageBudget:
-    def __init__(self, max_bytes: int = REMOTE_IMAGE_MAX_TOTAL_BYTES):
-        self.remaining = max_bytes
-
-    def consume(self, size: int) -> bool:
-        if size > self.remaining:
-            self.remaining = 0
-            return False
-        self.remaining -= size
-        return True
 
 
 def _bullet_prefix(item: ListItem) -> str:
@@ -636,40 +630,11 @@ def _render_block(
 def _load_image_bytes(src: str, base_dir, remote_budget: _RemoteImageBudget | None = None):
     """Return bytes for *src* (local path or remote URL), or None.
 
-    Remote images are read with a timeout and a shared total-byte budget so a
-    document cannot block indefinitely or download unbounded user content.
+    Remote images are fetched through :mod:`app.export_image_fetch`, which
+    applies SSRF, redirect, timeout, and byte-budget checks. Explicit UNC /
+    ``file:`` sources are refused before any local filesystem access.
     """
-    if src.startswith(("http://", "https://")):
-        budget = remote_budget or _RemoteImageBudget()
-        try:
-            with urllib.request.urlopen(  # nosec - user content
-                src, timeout=REMOTE_IMAGE_TIMEOUT_SECONDS
-            ) as resp:
-                content_length = resp.headers.get("Content-Length")
-                if content_length:
-                    try:
-                        if int(content_length) > budget.remaining:
-                            return None
-                    except ValueError:
-                        pass
-                chunks = []
-                while True:
-                    chunk = resp.read(64 * 1024)
-                    if not chunk:
-                        break
-                    if not budget.consume(len(chunk)):
-                        return None
-                    chunks.append(chunk)
-                return b"".join(chunks)
-        except Exception:
-            return None
-    path = Path(src)
-    if not path.is_absolute() and base_dir is not None:
-        path = Path(base_dir) / src
-    try:
-        return path.read_bytes()
-    except Exception:
-        return None
+    return load_image_bytes(src, base_dir, remote_budget)
 
 
 def _load_image_stream(src: str, base_dir, remote_budget: _RemoteImageBudget | None = None):

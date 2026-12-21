@@ -253,28 +253,37 @@ def test_png_size_dpi_and_display_height(tmp_path):
 
 
 def test_remote_image_download_uses_timeout_and_budget(monkeypatch):
+    from app import export_image_fetch
+
     calls = []
 
-    class FakeResponse:
-        headers = {"Content-Length": str(REMOTE_IMAGE_MAX_TOTAL_BYTES + 1)}
+    class FakeHeaders(dict):
+        def get(self, key, default=None):
+            return super().get(key, default)
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
+    class FakeBody:
         def read(self, _size):
             raise AssertionError("oversized images should be rejected before reading")
 
-    def fake_urlopen(url, timeout):
-        calls.append((url, timeout))
-        return FakeResponse()
+    def fake_getaddrinfo(host, port, type=0, *args, **kwargs):
+        return [(2, type, 6, "", ("8.8.8.8", port))]
 
-    monkeypatch.setattr("app.pptx_export.urllib.request.urlopen", fake_urlopen)
+    def fake_request_once(url, parsed, pinned_ip, timeout, proxy_url):
+        calls.append((url, timeout, pinned_ip, proxy_url))
+        headers = FakeHeaders({"Content-Length": str(REMOTE_IMAGE_MAX_TOTAL_BYTES + 1)})
+        return 200, headers, FakeBody(), lambda: None
+
+    monkeypatch.setattr(export_image_fetch, "_proxy_url_for", lambda _parsed: None)
+    monkeypatch.setattr(export_image_fetch.socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(export_image_fetch, "_request_once", fake_request_once)
 
     assert _load_image_bytes("https://example.test/too-large.png", None) is None
-    assert calls == [("https://example.test/too-large.png", REMOTE_IMAGE_TIMEOUT_SECONDS)]
+    assert len(calls) == 1
+    url, timeout, pinned_ip, proxy_url = calls[0]
+    assert url == "https://example.test/too-large.png"
+    assert timeout <= REMOTE_IMAGE_TIMEOUT_SECONDS
+    assert pinned_ip == "8.8.8.8"
+    assert proxy_url is None
 
 
 def test_export_long_section_paginates(tmp_path):
