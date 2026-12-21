@@ -15,13 +15,18 @@ installer_output/
 *.spec.bak
 
 .pytest_cache/
-.pytest_tmp*/
+.pytest_*/
 .pytest_codex_loop_*/
+.codex_*/
 .codex_test_tmp/
 pytest_run_*/
 test_tmp_*/
 .mypy_cache/
 .ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 
 *.log
 *.tmp
