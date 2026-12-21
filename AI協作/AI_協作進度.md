@@ -120,6 +120,13 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 12:55 — Phase 2B：合併 main 並保留進度紀錄〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #10 與 `main` 的 `e0acf36`（Wave 1B 歸檔）衝突，僅 `AI協作/AI_協作進度.md` 進度紀錄頂部。
+- 兩邊最新節都保留：本 PR 的 Phase 2B 節在上，`main` 的 Wave 1B 歸檔節在下。未改 `app/window.py`；`docs/upgrades/` 的刪檔來自 `main` 合併，不是本 PR 自行改寫。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #10。
+
 ### 2026-12-21 12:48 — Phase 2B：大型 PDF 暖切換 UI timer gap〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
@@ -132,6 +139,20 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
   - `pytest tests/test_pdf*.py` → 333 passed, 11 skipped。
   - `tools/benchmark_pdf_switching.py --pages 3000 --reps 30 --rounds 3`：暖樣本 UI gap P95 22.563 → 2.794 ms；可讀 P95 23.793 → 2.829 ms。
   - `ruff check .` 通過；`mypy --platform win32` 通過。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
+
+### 2026-12-21 04:50 — Wave 1B：docs/upgrades/evidence-* 歸檔〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 自 `main` 的 `1d8b3b5` 建立並推送歸檔分支 `archive/upgrades-evidence`，五個目錄共 243 個追蹤檔完整保留，未改寫 git history。
+- 從本分支 HEAD 移除 `docs/upgrades/evidence-2026-09-08/`、`evidence-2026-09-16/`、`evidence-2026-09-16-session/`、`evidence-2026-10-15-file-open-implementation/`、`evidence-20261022/`。根層 44 個升級 `.md` 與 `recovery-independent-probe.json` 未改。
+- 新增 `docs/upgrades/README.md`，說明證據已歸檔到 `archive/upgrades-evidence`（commit `1d8b3b5`），以及如何用 `git show` 讀回。
+- 搜尋 `tests/`、`tools/`、`app/`、`.github/`：沒有測試或腳本讀取 `docs/upgrades/evidence-*`。`pytest.ini` 的 `testpaths = tests` 且 `norecursedirs` 含 `docs`，歷史 `test_independent_acceptance.py` 不在 CI 收集範圍。根層升級 `.md` 內的相對證據連結依範圍保持原文。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整驗收）：
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 19 source files。
+  - `pytest tests/test_agent_bundle.py::test_tracked_bundle_is_never_converted_on_checkout tests/test_release_notes.py tests/test_installer_script.py tests/test_packaged_watchdog_tooling.py tests/test_bump_version.py` → 35 passed。
 **→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
 
 ### 2026-12-21 04:20 — Wave 1A P3：pytest-cov 觀察用覆蓋率基線〔已實作＋已驗證〕
