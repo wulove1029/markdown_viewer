@@ -120,6 +120,15 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 16:07 — 準備 v1.41.0 發布（未打 tag）〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器。依 `git log v1.40.0..c76dd9e` 補齊 `CHANGELOG.md` 後，執行 `python3 tools/bump_version.py 1.41.0 --notes-from keep --date 2026-12-21`。
+- `app/version.py:2` `VERSION = "1.41.0"`；`installer.iss:2` `MyAppVersion` 同步為 `1.41.0`。`CHANGELOG.md:5` 為 `## [1.41.0] - 2026-12-21`，其上保留空白的 `## [Unreleased]`。1.41.0 節沒有 `TODO`。
+- `app/version.py:5` 的 `RELEASE_NOTES` 改為 6 則繁體中文，供關於對話框與 GitHub Release 正文使用。匯出 SSRF／UNC 依程式實際範圍寫成 Word、PowerPoint 與可攜式 HTML（`app/export_image_fetch.py`，PR #4），不是 PDF 匯出。
+- **驗證**（Linux／Python 3.12.3；專案與 CI 目標為 3.13）：`python3 tools/bump_version.py --check` 通過。`tools/write_release_notes.py --version v1.41.0` 寫出 6 則筆記後已刪除暫存檔。`ruff check .` 通過。`python3 scripts/check_i18n.py` → catalogs OK。`pytest tests/test_bump_version.py tests/test_release_notes.py tests/test_updater.py` → 87 passed；`test_download_sanitizes_traversal_name` 在 Linux 失敗，因為反斜線不是路徑分隔符，且本版未改 `app/updater.py`。未建立 `v1.41.0` tag。
+**→ 下一棒**：無，待 CI 與使用者審閱；合併前不要打 tag。
+
 ### 2026-12-21 07:25 — Phase 3 Wave 3.5：合併 main（i18n／對照／跨文件取代）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

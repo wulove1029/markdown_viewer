@@ -2,15 +2,30 @@
 
 ## [Unreleased]
 
+## [1.41.0] - 2026-12-21
+
 ### Added
-- 介面語言基礎（Phase 3 Wave 3.0）：自訂 `app/i18n.py` 提供繁體中文／English 目錄與 `t()`，偏好設定可選系統預設／繁體中文／English（重新啟動後套用），Vditor 改依語言使用 `zh_TW` 或 `en_US`。
-- 可攜式單檔 HTML 匯出：檔案選單「匯出為可攜式 HTML（單檔）…」，以及命令列 `--export html-portable`（可加 `--embed-remote-images`）。輸出不含 `<base>`、`file://` 或本機絕對路徑，並依文件內容內嵌 Mermaid／KaTeX。
+- 介面語言基礎（Phase 3 Wave 3.0）：自訂 `app/i18n.py` 提供繁體中文／English 目錄與 `t()`，偏好設定可選系統預設／繁體中文／English（重新啟動後套用），Vditor 改依語言使用 `zh_TW` 或 `en_US`。`scripts/check_i18n.py` 檢查兩份目錄的 key 與 placeholder 是否對齊。
+- 可攜式單檔 HTML 匯出：檔案選單「匯出為可攜式 HTML（單檔）…」，以及命令列 `--export html-portable`（可加 `--embed-remote-images`）。輸出不含 `<base>`、`file://` 或本機絕對路徑，並依文件內容內嵌 Mermaid／KaTeX。圖片只經強化過的載入器讀取。
+- Tangram 雙向連結：工具選單可「複製 Tangram 連結」與「在 Tangram 中開啟」，偏好設定可填 Tangram 網址。只接受 `http`／`https`，拒絕 `javascript:`、`file:` 與 UNC。`markdownviewer://` 深連結可帶 `mode=preview` 或 `mode=source`。
+- 唯讀並排對照視窗：`Ctrl+\` 開關右側對照，`F6` 在對照窗格開啟時切換焦點。右側不建立可寫文件、不寫檔、不改分頁狀態；同步捲動預設關閉。
+- 跨文件取代（`Ctrl+Shift+H`）：先列出可勾選的符合預覽再執行。開啟中的分頁只在記憶體做單次復原；關閉的檔案保留編碼與換行，寫入前重查修改時間與大小，並可從時間戳備份還原。唯讀、符號連結、UNC 與無法解碼的檔案預設略過。
+- 鍵盤導覽與無障礙（`app/accessibility.py`）：主視窗 Tab 動線、對話框關閉後還原焦點、圖示按鈕的可及名稱、WCAG AA 對比度檢查，以及較明顯的焦點框。同一作用範圍的快捷鍵衝突會被 `find_shortcut_conflicts` 擋下。實機清單見 `docs/Phase3_NB000_驗收清單.md`。
 - 打包版 Watchdog 驗證腳本 `tools/verify_packaged_watchdog.ps1` 與 Windows Sandbox 範本，涵蓋無 Python 的乾淨環境、打包版換連接埠、系統管理員安裝／升級／解除安裝，以及 SSH 遠端監看。
 
 ### Changed
-- `tools/bump_version.py` 會同步 CHANGELOG 與 RELEASE_NOTES，並支援 `--dry-run`、`--check`、原子寫入。
+- 主視窗 `app/window.py` 的文件內搜尋、縮放與選單編排分別抽出到 `app/search_flow.py`、`app/zoom_flow.py`、`app/menu_flow.py`，視窗改為薄轉呼叫。
+- 大型 PDF（3,000 頁）再次翻回已看過的頁面時，沿用頁面配置與進行中的渲染工作階段，減少主執行緒停頓。
+- Windows CI 以 `pytest-cov` 收集 `app` 的分支覆蓋率並上傳 `coverage.xml`，只供觀察、不設失敗門檻，本機 pytest 不因此變慢。
+- 過時的 `PROGRESS.md` 歸檔到 `docs/archive/`；`docs/upgrades/evidence-*` 改保留在 `archive/upgrades-evidence` 分支，並收緊忽略規則與協作文件。
+- `tools/bump_version.py` 會同步 CHANGELOG 與 RELEASE_NOTES，並支援 `--dry-run`、`--check`、原子寫入。未指定日期時以固定的 UTC+8 當作發布日。
 - 發布流程改為先核對 tag 與已提交版號，上傳 `SHA256SUMS.txt`，穩定版與 RC 草稿分開標示 prerelease。
 - 自動更新不再把 `1.41.0-rc.1` 這類預覽版號排在對應正式版之上。
+
+### Security
+- DeepL API 金鑰在 Windows 以 DPAPI 加密存成 `dpapi:v1:`，讀取時把既有明文遷移為密文；偏好設定的回傳結果不再包含明文金鑰。
+- Word、PowerPoint 與可攜式 HTML 匯出的圖片載入會檢查網址協定、連接埠、DNS 與重新導向，並拒絕 UNC、`file:` 與裝置路徑，避免 SSRF 與連到網路分享。
+- 片段渲染與 Mermaid 工作區套用與預覽相同的 WebEngine 縱深防禦：一次性 `setHtml`、內容安全政策、禁止彈出視窗，以及遠端檔案的 UNC 阻擋。
 
 ## [1.40.0] - 2026-11-12
 
