@@ -120,6 +120,19 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 05:40 — Phase 2A PR 3：抽出 app/menu_flow.py〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 依既有 `*_flow.py` 模式，把選單列建構、選單啟用狀態、最近資源／主題／檢視／匯出選單接線，以及分頁／Office 內容選單，從 `app/window.py` 抽至 `app/menu_flow.py`。`MainWindow` 保留原方法名與簽章，改為薄轉呼叫；快捷鍵、命令面板與測試替身仍走原掛鉤。`app.window` 繼續匯出 `QAction`／`QMenu`／`QPoint`，既有 monkeypatch 仍有效。
+- `QTextDocument` 仍是編輯器唯一真值：選單啟用只讀取 live editor document，不另建緩衝。`app/window.py` 6917 → 6413 行。
+- `pyproject.toml` 將 `app/menu_flow.py` 納入 mypy，並沿用 window 的動態 Qt 診斷覆寫。新增 `tests/test_menu_flow.py`：轉呼叫、選單建構與 commandId、啟用狀態／主題文字、最近資源紀錄不換文件、monkeypatch 掛鉤、分頁內容選單與匯出動作。
+- 驗證（Linux／Python 3.13.18；Windows CI 為完整驗收）：
+  - `pytest tests/test_menu_flow.py tests/test_shortcuts.py tests/test_window_integration.py tests/test_search_flow.py tests/test_zoom_flow.py tests/test_agents_only_view.py tests/test_editor_data_safety.py tests/test_final_lifecycle_review.py tests/test_recent_files.py tests/test_recent_resources.py tests/test_translate_menus.py` → 281 passed, 1 skipped。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 22 source files。
+**→ 下一棒**：無，待使用者審閱本 PR。
+
 ### 2026-12-21 05:15 — Phase 2A PR 2：合併 main（PDF 暖切換）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步
