@@ -198,7 +198,9 @@ class PdfView(QAbstractScrollArea):
     _CACHE_BUDGET_BYTES = 192 * 1024 * 1024
     _PREVIEW_BUDGET_BYTES = 32 * 1024 * 1024
     _GEOMETRY_BATCH_MS = 5
+    _GEOMETRY_BATCH_PAGES = 64
     _GEOMETRY_EAGER_PAGES = 128
+    _LAYOUT_SNAPSHOTS = 4
     _RENDER_IDLE_MS = 120
     _RENDER_DISPATCH_MS = 0
     _TILE_SIZE = 512  # physical pixels
@@ -308,6 +310,9 @@ class PdfView(QAbstractScrollArea):
         self._geometry_timer.setSingleShot(True)
         self._geometry_timer.timeout.connect(self._complete_geometry_batch)
         self._geometry_scale_width: float | None = None
+        # Warm A→B→A returns reuse a finished layout instead of rebuilding
+        # 3,000 QSizeF values and walking every page on the GUI thread.
+        self._layout_snapshots: OrderedDict[tuple, dict] = OrderedDict()
         self._resize_layout_timer = QTimer(self)
         self._resize_layout_timer.setSingleShot(True)
         self._resize_layout_timer.setInterval(16)
@@ -375,11 +380,13 @@ class PdfView(QAbstractScrollArea):
 
         # --- highlighter ---
         self._highlights: list = []  # PdfHighlight (drawing copy; window owns truth)
+        self._highlights_by_page: dict[int, list] = {}
         self._pen_mode = False
         self._pen_color = DEFAULT_COLOR
 
         # --- search results: list of (page, [QRectF, ...]) per match ---
         self._search_results: list = []
+        self._search_hits_by_page: dict[int, list] = {}
         self._search_index = -1
 
         # Rendering is two-stage: paint the closest cached page immediately,
@@ -439,6 +446,8 @@ class PdfView(QAbstractScrollArea):
             pdf_metadata_cache.put_partial_sizes(
                 self._geometry_signature, self._page_sizes, self._geometry_pending,
             )
+        if not force_reload and path != self._path:
+            self._remember_layout_snapshot()
         if force_reload or path == self._path:
             self.invalidate_cached_document(path)
         self._geometry_timer.stop()
@@ -467,10 +476,12 @@ class PdfView(QAbstractScrollArea):
         self._geometry_signature = pdf_metadata_cache.signature(path)
         self._search_index = -1
         self._search_results = []
+        self._search_hits_by_page = {}
         self._search.setSearchString("")
         self._clear_selection()
         self.selection_changed.emit(False)
         self._highlights = []
+        self._highlights_by_page = {}
         self._popup_dismissed.clear()
         self._card_offsets.clear()
         self.set_embedded_annotations([])
@@ -526,6 +537,7 @@ class PdfView(QAbstractScrollArea):
             invalidate(path)
         self._document_previews.invalidate_document(pdf_metadata_cache.path_key(path))
         pdf_metadata_cache.invalidate(path)
+        self._drop_layout_snapshots(path)
 
     def _activate_document_session(self, signature) -> tuple[bool, str]:
         """Switch GUI-thread documents instead of closing/reloading warm PDFs."""
@@ -676,39 +688,57 @@ class PdfView(QAbstractScrollArea):
         return self._locked
 
     def _on_status(self, status):
+        sender = self.sender()
+        if sender is not None and sender is not self._doc:
+            # A parked or retired QPdfDocument must not relayout the file that
+            # replaced it; session switches disconnect first, this is the
+            # remaining lifetime guard if a late Ready signal still arrives.
+            return
         if status != QPdfDocument.Status.Ready:
             return
         count = self._doc.pageCount()
         self._readable_page = min(self._readable_page, max(0, count - 1))
         key = getattr(self, "_geometry_signature", None)
-        cached = pdf_metadata_cache.get_partial_sizes(key, count)
-        if cached is not None:
-            fallback = next((size for size in cached if size is not None), (595.0, 842.0))
-            self._page_sizes = [QSizeF(*(size or fallback)) for size in cached]
-            self._geometry_pending = {index for index, size in enumerate(cached) if size is None}
+        restored_layout = self._restore_layout_snapshot(count)
+        if not restored_layout and self._adopt_snapshot_sizes(count):
             self._ensure_page_geometry(self._readable_page)
-            if count > self._GEOMETRY_EAGER_PAGES:
+            if count > self._GEOMETRY_EAGER_PAGES and self._page_sizes:
+                self._geometry_scale_width = (
+                    self._geometry_scale_width or self._page_sizes[0].width()
+                )
+        elif not restored_layout:
+            cached = pdf_metadata_cache.get_partial_sizes(key, count)
+            if cached is not None:
+                fallback = next((size for size in cached if size is not None), (595.0, 842.0))
+                self._page_sizes = [QSizeF(*(size or fallback)) for size in cached]
+                self._geometry_pending = {index for index, size in enumerate(cached) if size is None}
+                self._ensure_page_geometry(self._readable_page)
+                if count > self._GEOMETRY_EAGER_PAGES:
+                    self._geometry_scale_width = self._page_sizes[0].width()
+            elif count <= self._GEOMETRY_EAGER_PAGES:
+                self._page_sizes = [self._doc.pagePointSize(i) for i in range(count)]
+                if self._path and pdf_metadata_cache.signature(self._path) == key:
+                    pdf_metadata_cache.put_sizes(key, self._page_sizes)
+            else:
+                # Keep QPdfDocument on the GUI thread. Start with the reading page
+                # and neighbours, and yield between bounded geometry batches.
+                first = self._doc.pagePointSize(self._readable_page)
+                self._page_sizes = [QSizeF(first) for _ in range(count)]
+                self._geometry_pending = set(range(count))
+                self._ensure_page_geometry(self._readable_page)
+                # A stable reference page gives the same fit scale on later returns
+                # even when the saved reading page has a different paper size.
+                self._page_sizes[0] = self._doc.pagePointSize(0)
+                self._geometry_pending.discard(0)
                 self._geometry_scale_width = self._page_sizes[0].width()
-        elif count <= self._GEOMETRY_EAGER_PAGES:
-            self._page_sizes = [self._doc.pagePointSize(i) for i in range(count)]
-            if self._path and pdf_metadata_cache.signature(self._path) == key:
-                pdf_metadata_cache.put_sizes(key, self._page_sizes)
-        else:
-            # Keep QPdfDocument on the GUI thread. Start with the reading page
-            # and neighbours, and yield between bounded geometry batches.
-            first = self._doc.pagePointSize(self._readable_page)
-            self._page_sizes = [QSizeF(first) for _ in range(count)]
-            self._geometry_pending = set(range(count))
-            self._ensure_page_geometry(self._readable_page)
-            # A stable reference page gives the same fit scale on later returns
-            # even when the saved reading page has a different paper size.
-            self._page_sizes[0] = self._doc.pagePointSize(0)
-            self._geometry_pending.discard(0)
-            self._geometry_scale_width = self._page_sizes[0].width()
         self._cache.clear()
         self._text_bounds.clear()
         self._page_texts.clear()
-        self._relayout()
+        if restored_layout:
+            if self._ensure_page_geometry(self._readable_page):
+                self._apply_geometry_updates()
+        else:
+            self._relayout()
         if self._pending_page is not None:
             page = self._pending_page
             self._pending_page = None
@@ -748,12 +778,18 @@ class PdfView(QAbstractScrollArea):
         x_point = (self.horizontalScrollBar().value() - self._page_lefts[page]) / old_scale
         self._ensure_page_geometry(page)
         deadline = perf_counter() + self._GEOMETRY_BATCH_MS / 1000
-        while self._geometry_pending and perf_counter() < deadline:
+        measured = 0
+        while (
+            self._geometry_pending
+            and measured < self._GEOMETRY_BATCH_PAGES
+            and perf_counter() < deadline
+        ):
             index = self._geometry_pending.pop()
             size = self._doc.pagePointSize(index)
             if size != self._page_sizes[index]:
                 self._geometry_dirty.add(index)
             self._page_sizes[index] = size
+            measured += 1
         # Block transient scrollbar notifications while preserving page/point.
         vbar, hbar = self.verticalScrollBar(), self.horizontalScrollBar()
         old_v, old_h = vbar.blockSignals(True), hbar.blockSignals(True)
@@ -817,6 +853,83 @@ class PdfView(QAbstractScrollArea):
         # Zoom/resize moves the page under the cards; keep them attached.
         self._sync_auto_cards()
         self._reposition_annotation_card()
+
+    def _remember_layout_snapshot(self) -> None:
+        signature = self._geometry_signature
+        if (
+            signature is None
+            or not self._page_sizes
+            or len(self._page_tops) != len(self._page_sizes)
+        ):
+            return
+        self._layout_snapshots[signature] = {
+            # QSizeF entries are replaced, never mutated in place, so a shallow
+            # list copy is enough to freeze the snapshot without rebuilding
+            # 3,000 Qt objects on every warm tab switch.
+            "page_sizes": list(self._page_sizes),
+            "geometry_pending": set(self._geometry_pending),
+            "geometry_scale_width": self._geometry_scale_width,
+            "page_tops": list(self._page_tops),
+            "page_lefts": list(self._page_lefts),
+            "page_pix": list(self._page_pix),
+            "layout_point_sizes": list(self._layout_point_sizes),
+            "layout_width_counts": Counter(self._layout_width_counts),
+            "content_w": self._content_w,
+            "content_h": self._content_h,
+            "scale": self._scale,
+            "layout_viewport_width": self._layout_viewport_width,
+            "zoom_factor": self._zoom_factor,
+        }
+        self._layout_snapshots.move_to_end(signature)
+        while len(self._layout_snapshots) > self._LAYOUT_SNAPSHOTS:
+            self._layout_snapshots.popitem(last=False)
+
+    def _drop_layout_snapshots(self, path) -> None:
+        normalized = pdf_metadata_cache.path_key(Path(path))
+        for key in list(self._layout_snapshots):
+            if key[0] == normalized:
+                self._layout_snapshots.pop(key, None)
+
+    def _adopt_snapshot_sizes(self, count: int) -> bool:
+        signature = self._geometry_signature
+        snapshot = self._layout_snapshots.get(signature) if signature is not None else None
+        if snapshot is None or len(snapshot["page_sizes"]) != count:
+            return False
+        self._layout_snapshots.move_to_end(signature)
+        self._page_sizes = list(snapshot["page_sizes"])
+        self._geometry_pending = set(snapshot["geometry_pending"])
+        self._geometry_scale_width = snapshot["geometry_scale_width"]
+        return True
+
+    def _restore_layout_snapshot(self, count: int) -> bool:
+        if not self._adopt_snapshot_sizes(count):
+            return False
+        snapshot = self._layout_snapshots[self._geometry_signature]
+        viewport_width = max(1, self.viewport().width())
+        if (
+            snapshot["layout_viewport_width"] != viewport_width
+            or snapshot["zoom_factor"] != self._zoom_factor
+            or len(snapshot["page_tops"]) != count
+        ):
+            return False
+        self._page_tops = list(snapshot["page_tops"])
+        self._page_lefts = list(snapshot["page_lefts"])
+        self._page_pix = list(snapshot["page_pix"])
+        self._layout_point_sizes = list(snapshot["layout_point_sizes"])
+        self._layout_width_counts = Counter(snapshot["layout_width_counts"])
+        self._content_w = snapshot["content_w"]
+        self._content_h = snapshot["content_h"]
+        self._scale = snapshot["scale"]
+        self._layout_viewport_width = snapshot["layout_viewport_width"]
+        self._layout_epoch += 1
+        self._wanted_render_specs.clear()
+        self._wanted_render_keys.clear()
+        self._failed_render_keys.clear()
+        self._geometry_dirty.clear()
+        self._update_scrollbars()
+        self._sync_auto_cards()
+        self._reposition_annotation_card()
+        return True
 
     def _apply_geometry_updates(self) -> None:
         """Update discovered pages without remeasuring every QSizeF per batch.
@@ -1588,9 +1701,7 @@ class PdfView(QAbstractScrollArea):
                 theme_text=self._theme.text,
             )
         # saved highlights
-        for hl in self._highlights:
-            if hl.page != p:
-                continue
+        for hl in self._highlights_by_page.get(p, ()):
             col = QColor(hl.color)
             col.setAlpha(95)
             for r in hl.rects:
@@ -1598,14 +1709,13 @@ class PdfView(QAbstractScrollArea):
                     self._page_rect_to_screen(p, r.x, r.y, r.w, r.h, ox, oy), col
                 )
         # search hits
-        if self._search_results:
+        page_hits = self._search_hits_by_page.get(p)
+        if page_hits:
             normal = QColor("#ff9632")
             normal.setAlpha(110)
             current = QColor("#ffd200")
             current.setAlpha(160)
-            for i, (page, rects) in enumerate(self._search_results):
-                if page != p:
-                    continue
+            for i, rects in page_hits:
                 col = current if i == self._search_index else normal
                 for r in rects:
                     painter.fillRect(
@@ -2008,9 +2118,7 @@ class PdfView(QAbstractScrollArea):
         page, pt = self._pos_to_page(pos)
         if page is None or pt is None:
             return None
-        for hl in reversed(self._highlights):
-            if hl.page != page:
-                continue
+        for hl in reversed(self._highlights_by_page.get(page, ())):
             for r in hl.rects:
                 if QRectF(r.x, r.y, r.w, r.h).contains(pt):
                     return hl.id
@@ -2233,6 +2341,10 @@ class PdfView(QAbstractScrollArea):
     # ================= highlighter state =================
     def set_highlights(self, highlights) -> None:
         self._highlights = list(highlights or [])
+        by_page: dict[int, list] = {}
+        for highlight in self._highlights:
+            by_page.setdefault(highlight.page, []).append(highlight)
+        self._highlights_by_page = by_page
         self.viewport().update()
 
     def set_pen_mode(self, on: bool) -> None:
@@ -2703,6 +2815,7 @@ class PdfView(QAbstractScrollArea):
     def search(self, text: str) -> None:
         self._search_index = -1
         self._search_results = []
+        self._search_hits_by_page = {}
         self._search.setSearchString(text or "")
         if not text:
             self.search_count_changed.emit(0)
@@ -2724,6 +2837,10 @@ class PdfView(QAbstractScrollArea):
             rects = list(link.rectangles())
             results.append((link.page(), rects))
         self._search_results = results
+        by_page: dict[int, list] = {}
+        for index, (page, rects) in enumerate(results):
+            by_page.setdefault(page, []).append((index, rects))
+        self._search_hits_by_page = by_page
 
     def search_next(self) -> None:
         n = len(self._search_results)
@@ -2744,6 +2861,7 @@ class PdfView(QAbstractScrollArea):
     def clear_search(self) -> None:
         self._search_index = -1
         self._search_results = []
+        self._search_hits_by_page = {}
         self._search.setSearchString("")
         self.viewport().update()
 

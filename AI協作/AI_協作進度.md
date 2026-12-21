@@ -120,6 +120,34 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 13:05 — Phase 2B：再合併 main（search_flow）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- Windows CI 在 `393c01f` 上 10/10 通過後，`main` 又前進到 `ce0a19a`（Phase 2A 抽出 `app/search_flow.py`），PR #10 再次只衝突 `AI協作/AI_協作進度.md`。
+- 兩邊最新節都保留：本 PR 的 Phase 2B 節在上，`main` 的 search_flow 節在下。本 PR 仍未自行改 `app/window.py`；該檔變動來自合併 `main`。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #10。
+
+### 2026-12-21 12:55 — Phase 2B：合併 main 並保留進度紀錄〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #10 與 `main` 的 `e0acf36`（Wave 1B 歸檔）衝突，僅 `AI協作/AI_協作進度.md` 進度紀錄頂部。
+- 兩邊最新節都保留：本 PR 的 Phase 2B 節在上，`main` 的 Wave 1B 歸檔節在下。未改 `app/window.py`；`docs/upgrades/` 的刪檔來自 `main` 合併，不是本 PR 自行改寫。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #10。
+
+### 2026-12-21 12:48 — Phase 2B：大型 PDF 暖切換 UI timer gap〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `app/window.py` 與 `docs/upgrades/`。
+- 3,000 頁暖返回時，主執行緒原先重建全部 `QSizeF` 並 `_relayout()` 走訪每一頁；快速來回時 raster 仍在飛，`PdfRenderScheduler.begin_document` 會同步重開 PDFium。
+- `app/pdf_view.py:201` 幾何批次加上每 tick 最多 64 頁；`:857-929` 以最多 4 份 layout snapshot 在 viewport／zoom 相符時還原版面；搜尋／螢光筆改走頁索引；`:690-696` 忽略非目前 `QPdfDocument` 的 Ready。
+- `app/pdf_render_cache.py:44` 以頁索引做 preview／tile 查詢；`app/pdf_render_scheduler.py:228` 在舊 raster 尚未結束時重綁同一 native session。
+- `test_renderer_page_rotation` 是 Chromium `RendererView` 換頁生命週期，與 `PdfView` 無直接呼叫關係；本次只在 PDF 文件切換加上 stale Ready guard。
+- 驗證（Linux／Python 3.13.18／offscreen；歷史 55.85 ms 是 Windows PdfView 元件數字）：
+  - `pytest tests/test_pdf*.py` → 333 passed, 11 skipped。
+  - `tools/benchmark_pdf_switching.py --pages 3000 --reps 30 --rounds 3`：暖樣本 UI gap P95 22.563 → 2.794 ms；可讀 P95 23.793 → 2.829 ms。
+  - `ruff check .` 通過；`mypy --platform win32` 通過。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
+
 ### 2026-12-21 04:50 — Phase 2A PR 1：抽出 app/search_flow.py〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
