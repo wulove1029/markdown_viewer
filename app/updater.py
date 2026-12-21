@@ -97,20 +97,67 @@ def _expected_sha256(digest: str | None) -> str | None:
     return value.lower() if _SHA256_RE.fullmatch(value) else None
 
 
+_VERSION_RE = re.compile(
+    r"^[vV]?(?P<major>\d+)\.(?P<minor>\d+)(?:\.(?P<patch>\d+))?"
+    r"(?:-(?P<pre>[0-9A-Za-z.-]+))?$"
+)
+
+
+def _parse_version(version: str) -> tuple[tuple[int, int, int], str | None]:
+    """Return ((major, minor, patch), prerelease) for a version or tag.
+
+    Only the numeric core is used for ranking. A suffix such as ``-rc.1`` is
+    recorded separately so it cannot inflate the tuple past the matching
+    stable release (``1.41.0-rc.1`` must not outrank ``1.41.0``).
+    """
+    cleaned = version.strip()
+    match = _VERSION_RE.fullmatch(cleaned)
+    if match:
+        core = (
+            int(match.group("major")),
+            int(match.group("minor")),
+            int(match.group("patch") or 0),
+        )
+        pre = match.group("pre")
+        return core, pre
+    # Fallback for unexpected tags: keep the old digit scrape, but drop any
+    # prerelease tail so ``1.41.0-rc.1`` still ranks as 1.41.0.
+    core_text = cleaned.lstrip("vV").split("-", 1)[0]
+    parts = [int(part) for part in re.findall(r"\d+", core_text)]
+    while len(parts) < 3:
+        parts.append(0)
+    pre = cleaned.split("-", 1)[1] if "-" in cleaned.lstrip("vV") else None
+    return (parts[0], parts[1], parts[2]), pre
+
+
 def _version_tuple(version: str) -> tuple[int, ...]:
-    cleaned = version.strip().lstrip("vV")
-    parts = re.findall(r"\d+", cleaned)
-    return tuple(int(part) for part in parts) if parts else (0,)
+    core, _pre = _parse_version(version)
+    return core
+
+
+def is_prerelease_version(version: str) -> bool:
+    """Whether *version* carries a prerelease suffix such as ``-rc.1``."""
+    _core, pre = _parse_version(version)
+    return pre is not None
 
 
 def is_newer_version(latest: str, current: str) -> bool:
-    """Return whether *latest* is semantically newer than *current*."""
+    """Return whether *latest* is a stable version newer than *current*.
+
+    Prerelease-suffixed tags are excluded from the stable auto-update channel
+    even when their numeric core is higher than the installed version.
+    """
+    if is_prerelease_version(latest):
+        return False
     latest_parts = _version_tuple(latest)
     current_parts = _version_tuple(current)
     width = max(len(latest_parts), len(current_parts))
     latest_parts += (0,) * (width - len(latest_parts))
     current_parts += (0,) * (width - len(current_parts))
-    return latest_parts > current_parts
+    if latest_parts > current_parts:
+        return True
+    # Same core: a published stable build is newer than an installed rc.
+    return latest_parts == current_parts and is_prerelease_version(current)
 
 
 def _is_newer(latest: str, current: str) -> bool:
@@ -183,7 +230,11 @@ def check_for_update(
         raise UpdateError("Latest release does not include a version tag.")
 
     html_url = str(release.get("html_url") or "")
-    if not is_newer_version(latest_version, current_version):
+    # A tag such as v1.41.0-rc.1 is a preview even if GitHub's prerelease
+    # flag was left unset. Stable clients must not be offered that build.
+    if is_prerelease_version(latest_version) or not is_newer_version(
+        latest_version, current_version
+    ):
         return UpdateInfo(False, current_version, latest_version, html_url)
 
     for asset in release.get("assets", []):

@@ -23,6 +23,25 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Classify release tag
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ($tag -match '^v\d+\.\d+\.\d+$') {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "prerelease=false"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "channel=stable"
+          } elseif ($tag -match '^v\d+\.\d+\.\d+-rc\.\d+$') {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "prerelease=true"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "channel=prerelease"
+          } else {
+            Write-Error "Unsupported release tag: $tag (expected vX.Y.Z or vX.Y.Z-rc.N)"
+            exit 1
+          }
+
+      - name: Verify tag matches committed version
+        run: py -3 -X utf8 tools/bump_version.py --check
+
       - name: Install Python dependencies
         run: |
           py -3 -X utf8 -c "import sys; print(sys.version); assert sys.version_info[:2] == (3, 13)"
@@ -62,12 +81,6 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --yes
 
-      - name: Sync version from tag
-        shell: pwsh
-        run: |
-          $version = "${{ github.ref_name }}".TrimStart("v")
-          py -3 -X utf8 tools/bump_version.py $version
-
       - name: Build installer
         shell: pwsh
         run: |
@@ -76,17 +89,126 @@ jobs:
           py -3 -X utf8 -m PyInstaller --noconfirm markdown_viewer.spec
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Write and verify SHA256SUMS.txt
+        id: checksums
+        shell: pwsh
+        run: |
+          $version = (py -3 -X utf8 -c "from app.version import VERSION; print(VERSION)").Trim()
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exeName = "MarkdownViewer_Setup_v$version.exe"
+          $exePath = Join-Path "installer_output" $exeName
+          if (-not (Test-Path -LiteralPath $exePath)) {
+            Write-Error "Installer not found: $exePath"
+            exit 1
+          }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash.ToLowerInvariant()
+          $sumsPath = Join-Path "installer_output" "SHA256SUMS.txt"
+          $utf8 = New-Object System.Text.UTF8Encoding $false
+          [System.IO.File]::WriteAllText($sumsPath, "$hash  $exeName`n", $utf8)
+          $written = [System.IO.File]::ReadAllText($sumsPath, $utf8)
+          if ($written -ne "$hash  $exeName`n") {
+            Write-Error "SHA256SUMS.txt content mismatch after write"
+            exit 1
+          }
+          $bytes = [System.IO.File]::ReadAllBytes($sumsPath)
+          if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            Write-Error "SHA256SUMS.txt must be UTF-8 without BOM"
+            exit 1
+          }
+          if ($written.Contains("`r")) {
+            Write-Error "SHA256SUMS.txt must use LF line endings"
+            exit 1
+          }
+          $again = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash.ToLowerInvariant()
+          if ($again -ne $hash) {
+            Write-Error "Self-verify failed: installer hash changed"
+            exit 1
+          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "sha256=$hash"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "exe=$exeName"
 
       - name: Write current release notes
         run: >-
           py -3 -X utf8 tools/write_release_notes.py
           --version "${{ github.ref_name }}"
           --output "${{ runner.temp }}/release-notes.md"
+          --checksums installer_output/SHA256SUMS.txt
 
       - name: Prepare GitHub release draft
+        id: release
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          prerelease: true
+          prerelease: ${{ steps.meta.outputs.prerelease }}
           body_path: ${{ runner.temp }}/release-notes.md
-          files: installer_output/*.exe
+          files: |
+            installer_output/*.exe
+            installer_output/SHA256SUMS.txt
+
+      - name: Verify draft assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+          EXPECTED_SHA: ${{ steps.checksums.outputs.sha256 }}
+          EXPECTED_EXE: ${{ steps.checksums.outputs.exe }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          if (-not $env:RELEASE_ID) {
+            Write-Error "Release action did not return an id"
+            exit 1
+          }
+          $release = gh api "repos/${{ github.repository }}/releases/$($env:RELEASE_ID)" | ConvertFrom-Json
+          $assets = @($release.assets)
+          $exe = $assets | Where-Object { $_.name -eq $env:EXPECTED_EXE }
+          $sums = $assets | Where-Object { $_.name -eq "SHA256SUMS.txt" }
+          $failures = @()
+          if (-not $release.draft) { $failures += "release is not a draft" }
+          $wantPre = $env:CHANNEL -eq "prerelease"
+          if ([bool]$release.prerelease -ne $wantPre) {
+            $failures += "prerelease flag is $($release.prerelease), expected $wantPre"
+          }
+          if (-not $exe) { $failures += "missing installer asset $($env:EXPECTED_EXE)" }
+          if (-not $sums) { $failures += "missing SHA256SUMS.txt asset" }
+          $localSums = [System.IO.File]::ReadAllText("installer_output/SHA256SUMS.txt")
+          $localHash = ($localSums -split '\s+')[0]
+          if ($localHash -ne $env:EXPECTED_SHA) {
+            $failures += "local SHA256SUMS.txt does not match computed hash"
+          }
+          $digest = ""
+          if ($exe -and $exe.digest) {
+            $digest = [string]$exe.digest
+            if ($digest.ToLowerInvariant().StartsWith("sha256:")) {
+              $digest = $digest.Substring(7)
+            }
+            $digest = $digest.ToLowerInvariant()
+            if ($digest -ne $env:EXPECTED_SHA) {
+              $failures += "GitHub asset digest $digest does not match SHA256SUMS $env:EXPECTED_SHA"
+            }
+          } elseif ($exe) {
+            $failures += "GitHub installer asset has no digest"
+          }
+          $summary = @()
+          $summary += "## Release draft verification"
+          $summary += ""
+          $summary += "- Tag: ``${{ github.ref_name }}``"
+          $summary += "- Channel: $($env:CHANNEL)"
+          $summary += "- Draft: $($release.draft)"
+          $summary += "- Prerelease: $($release.prerelease)"
+          $summary += "- Installer: $($env:EXPECTED_EXE)"
+          $summary += "- SHA-256: ``$($env:EXPECTED_SHA)``"
+          $summary += "- GitHub digest: ``$digest``"
+          $summary += "- Assets: $(($assets | ForEach-Object { $_.name }) -join ', ')"
+          if ($failures.Count -gt 0) {
+            $summary += ""
+            $summary += "### Failures"
+            foreach ($item in $failures) { $summary += "- $item" }
+            $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            $failures | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+          $summary += ""
+          $summary += "All uploaded assets match SHA256SUMS.txt and the GitHub digest."
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

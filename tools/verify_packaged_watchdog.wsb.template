@@ -1,0 +1,34 @@
+<!--
+  Windows Sandbox template for tools/verify_packaged_watchdog.ps1
+
+  1. Copy this file to verify_packaged_watchdog.wsb
+  2. Replace HOST_PAYLOAD with a host folder that contains:
+       - MarkdownViewer_Setup_vX.Y.Z.exe
+       - optional previous installer
+       - a copy of tools/verify_packaged_watchdog.ps1
+  3. Replace HOST_REPORT with an empty host folder that will receive reports
+  4. Double-click the .wsb file (Windows Sandbox must be enabled)
+
+  The sandbox is a clean Windows image: no Python, no previous install.
+  Networking is left enabled so the ssh scenario can reach a lab host.
+  Mapped payload is read-only; reports are written to HOST_REPORT.
+-->
+<Configuration>
+  <VGpu>Disable</VGpu>
+  <Networking>Enable</Networking>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>HOST_PAYLOAD</HostFolder>
+      <SandboxFolder>C:\payload</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>HOST_REPORT</HostFolder>
+      <SandboxFolder>C:\report</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\payload\verify_packaged_watchdog.ps1 -Installer C:\payload\MarkdownViewer_Setup.exe -Scenario all -ReportDir C:\report -AiwatchHome C:\report\aiwatch-home</Command>
+  </LogonCommand>
+</Configuration>

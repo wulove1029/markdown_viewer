@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- 打包版 Watchdog 驗證腳本 `tools/verify_packaged_watchdog.ps1` 與 Windows Sandbox 範本，涵蓋無 Python 的乾淨環境、打包版換連接埠、系統管理員安裝／升級／解除安裝，以及 SSH 遠端監看。
+
+### Changed
+- `tools/bump_version.py` 會同步 CHANGELOG 與 RELEASE_NOTES，並支援 `--dry-run`、`--check`、原子寫入。
+- 發布流程改為先核對 tag 與已提交版號，上傳 `SHA256SUMS.txt`，穩定版與 RC 草稿分開標示 prerelease。
+- 自動更新不再把 `1.41.0-rc.1` 這類預覽版號排在對應正式版之上。
+
 ## [1.40.0] - 2026-11-12
 
 ### Changed
