@@ -35,7 +35,7 @@
 
 ## 專案速覽（2026-07-08 更新）
 
-PySide6 桌面版 Markdown 閱讀器（v1.12.0），支援 Mermaid 圖表、PDF 匯出、
+PySide6 桌面版 Markdown 閱讀器（目前版本見 `CHANGELOG.md`），支援 Mermaid 圖表、PDF 匯出、
 Windows 檔案關聯（Inno Setup 安裝檔），可打包成 MarkdownViewer.exe。
 
 ### 架構/資料鏈
@@ -51,7 +51,7 @@ renderer/PDF view 共用）。
 | 路徑 | 內容 |
 |---|---|
 | `main.py` | 進入點：QApplication、單檔開啟、例外掛勾 |
-| `app/window.py` | 主視窗（約 2629 行）：分頁列、開檔、renderer 切換 |
+| `app/window.py` | 主視窗：分頁列、開檔、renderer 切換 |
 | `installer.iss` | Inno Setup 安裝檔＋ .md 檔案關聯 |
 | `AI協作/` | 本協作資料夾（規範、討論版、status.json） |
 
@@ -66,7 +66,7 @@ renderer/PDF view 共用）。
 
 ### 環境
 
-Windows 11 + PowerShell 5.1；Python 3.14（`py -3`）；PySide6。
+Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 一致）；PySide6。
 啟動：`py -3 main.py [檔案.md]`。
 
 ---
@@ -495,7 +495,7 @@ Windows 11 + PowerShell 5.1；Python 3.14（`py -3`）；PySide6。
 - 同一新版完整探針30暖樣本：full文字P95 9303.96→1492.70ms、首屏1777.14→1233.83ms、同步57.14→40.45ms；guard設定/資料不變。並非全部離屏高亮完成或500ms目標達成。
 - 最終一般回歸2173passed150skipped2warnings，相關Chromium117passed且lifetime probe無錯誤；HTML/PDF獨立snapshot匯出關閉延後高亮，完整語法與原稿保留。
 - fresh獨立驗收：另跑22passed8.26s，核對報告數字與限制通過；重算619來源和EXE/installer SHA與大小全部相符。本機候選`upgrade-20261023-code-preview`建置前後來源一致，包內EXE隔離smoke4樣本passed，三個最終guard設定/資料不變。正式發布、實機安裝升級、IME/DPI未驗證。
-- 證據與未驗事項：`docs/upgrades/2026-10-23-code-preview-performance.md`。進度接續以根目錄`PROGRESS.md`為準。
+- 證據與未驗事項：`docs/upgrades/2026-10-23-code-preview-performance.md`。進度接續以 `AI協作/AI_協作進度.md` 為準。
 
 ### 2026-08-18 — v1.23.0：啟動慢（第一次開啟等很久才出現內容）根因定案＋修正〔已實作＋已驗證＋已發布〕
 
