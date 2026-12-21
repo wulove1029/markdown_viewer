@@ -131,6 +131,20 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 - 驗證：`pytest` 相關套件（`test_search*`、`test_window_integration.py`、`test_editor_data_safety.py`、`test_search_flow.py`）303 passed, 4 skipped；`ruff check .` 通過；`mypy --platform win32` 20 files 通過。
 **→ 下一棒**：無，待使用者審閱本 PR。
 
+### 2026-12-21 04:50 — Wave 1B：docs/upgrades/evidence-* 歸檔〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 自 `main` 的 `1d8b3b5` 建立並推送歸檔分支 `archive/upgrades-evidence`，五個目錄共 243 個追蹤檔完整保留，未改寫 git history。
+- 從本分支 HEAD 移除 `docs/upgrades/evidence-2026-09-08/`、`evidence-2026-09-16/`、`evidence-2026-09-16-session/`、`evidence-2026-10-15-file-open-implementation/`、`evidence-20261022/`。根層 44 個升級 `.md` 與 `recovery-independent-probe.json` 未改。
+- 新增 `docs/upgrades/README.md`，說明證據已歸檔到 `archive/upgrades-evidence`（commit `1d8b3b5`），以及如何用 `git show` 讀回。
+- 搜尋 `tests/`、`tools/`、`app/`、`.github/`：沒有測試或腳本讀取 `docs/upgrades/evidence-*`。`pytest.ini` 的 `testpaths = tests` 且 `norecursedirs` 含 `docs`，歷史 `test_independent_acceptance.py` 不在 CI 收集範圍。根層升級 `.md` 內的相對證據連結依範圍保持原文。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整驗收）：
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 19 source files。
+  - `pytest tests/test_agent_bundle.py::test_tracked_bundle_is_never_converted_on_checkout tests/test_release_notes.py tests/test_installer_script.py tests/test_packaged_watchdog_tooling.py tests/test_bump_version.py` → 35 passed。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
+
 ### 2026-12-21 04:20 — Wave 1A P3：pytest-cov 觀察用覆蓋率基線〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
