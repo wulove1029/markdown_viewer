@@ -205,6 +205,14 @@ WINDOW_SHORTCUTS: tuple[ShortcutSpec, ...] = (
         "_open_global_search",
     ),
     ShortcutSpec(
+        "search.replace_library",
+        "編輯與搜尋",
+        "跨文件取代",
+        ("Ctrl+Shift+H",),
+        "文件庫",
+        "_open_global_replace",
+    ),
+    ShortcutSpec(
         "view.graph",
         "檢視與工具",
         "開啟筆記關聯圖",

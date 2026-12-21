@@ -138,6 +138,7 @@ def build_menu_bar(self):
     self._edit_menu.addSeparator()
     self._edit_menu.addAction(command_act("search.current", "尋找 / 取代"))
     self._edit_menu.addAction(command_act("search.library", "搜尋所有文件庫"))
+    self._edit_menu.addAction(command_act("search.replace_library", "跨文件取代"))
     self._edit_menu.aboutToShow.connect(self._update_native_edit_actions)
 
     self._build_format_menu(bar, act)
