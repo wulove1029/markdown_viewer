@@ -120,6 +120,15 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 18:40 — 準備 v1.41.1 發布（未打 tag）〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。`v1.41.0` tag 留在 `653f47e` 未發布；CRLF 修復在 PR #20（`a2bd3b5`）。
+- 在 `CHANGELOG.md` 的 `## [Unreleased]` 寫入 `### Fixed` 後，執行 `python3 tools/bump_version.py 1.41.1 --notes-from keep --date 2026-12-21`。
+- `app/version.py:2` `VERSION = "1.41.1"`；`installer.iss:2` `MyAppVersion` 同步為 `1.41.1`。`CHANGELOG.md:5` 為 `## [1.41.1] - 2026-12-21`，其上保留空白的 `## [Unreleased]`。1.41.1 節沒有 `TODO`。`app/version.py:5` 的 6 則 `RELEASE_NOTES` 維持原樣，供關於對話框與 GitHub Release 正文使用。
+- **驗證**（Linux／Python 3.12.3；專案與 CI 目標為 3.13）：`python3 tools/bump_version.py --check` 通過（1.41.1）。`tools/write_release_notes.py --version v1.41.1` 寫出 6 則筆記後已刪除 `/tmp/test_notes_1411.md`。`pytest tests/test_bump_version.py` → 30 passed。`ruff check .` 通過。`python3 scripts/check_i18n.py` → catalogs OK。未建立 `v1.41.1` tag。
+**→ 下一棒**：無，待 CI 與使用者審閱；合併前不要打 tag。
+
 ### 2026-12-21 16:27 — 修復 bump_version 的 Windows CRLF〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

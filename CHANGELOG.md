@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.41.1] - 2026-12-21
+
+### Fixed
+- 修正 `tools/bump_version.py` 在 Windows CRLF 換行下解析 `RELEASE_NOTES` 失敗的問題，並以 `v1.41.1` 作為 Phase 1–3 完整功能之首個正式發布安裝檔（`v1.41.0` 僅保留 tag 未發布 Release）。
+
 ## [1.41.0] - 2026-12-21
 
 ### Added
