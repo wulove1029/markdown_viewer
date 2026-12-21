@@ -45,8 +45,10 @@ except Exception:  # pragma: no cover - optional at runtime
     pymupdf = None
 
 from .md_converter import _FULL_CSS, _katex_html, _mermaid_script
+from .web_security import PREVIEW_CSP, csp_meta, install_remote_file_guard
 
 ASSETS_DIR = Path(__file__).parent.parent / "assets"
+_PREVIEW_CSP_META = csp_meta(PREVIEW_CSP)
 
 # The first fragment pays QtWebEngine's cold-start cost, so the load budget is
 # generous; subsequent fragments reuse the warm engine.
@@ -63,6 +65,36 @@ def _js_str(s: str) -> str:
     return json.dumps(s)
 
 
+class _FragmentPage(QWebEnginePage):
+    """Off-screen fragment page: only the declared ``setHtml`` load may navigate.
+
+    Qt WebEngine reports ``setHtml(..., baseUrl=file://...)`` as a main-frame
+    ``NavigationTypeTyped`` to a ``data:`` URL (the ``file://`` value is the
+    document base, not the navigation target).  ``expect_load()`` is the
+    one-shot allowance for that load; clicks, redirects, typed retries and
+    sub-frame navigations are refused.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._load_pending = False
+        self._remote_file_guard = install_remote_file_guard(self)
+
+    def expect_load(self) -> None:
+        self._load_pending = True
+
+    def acceptNavigationRequest(self, url, nav_type, is_main_frame):  # Qt override
+        if (
+            is_main_frame
+            and self._load_pending
+            and nav_type == QWebEnginePage.NavigationType.NavigationTypeTyped
+            and url.scheme() == "data"
+        ):
+            self._load_pending = False
+            return True
+        return False
+
+
 class FragmentRenderer:
     """Renders Mermaid/math fragments to PNG. ``provide`` is the image_provider."""
 
@@ -75,13 +107,16 @@ class FragmentRenderer:
         self._warm = False
         self._n = 0
         try:
-            self._page = QWebEnginePage(parent)
+            self._page = _FragmentPage(parent)
             settings = self._page.settings()
             settings.setAttribute(
                 QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True
             )
             settings.setAttribute(
                 QWebEngineSettings.WebAttribute.ShowScrollBars, False
+            )
+            settings.setAttribute(
+                QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, False
             )
             self._base = QUrl.fromLocalFile(str(ASSETS_DIR) + "/")
             self._tmp = Path(tempfile.mkdtemp(prefix="mdv_pptx_"))
@@ -194,7 +229,8 @@ class FragmentRenderer:
             "else{setTimeout(c,30);}}c();})();</script>" % (normalize, _js_str(sel))
         )
         doc = (
-            "<!doctype html><html><head><meta charset='utf-8'><style>"
+            "<!doctype html><html><head><meta charset='utf-8'>"
+            f"{_PREVIEW_CSP_META}<style>"
             f"{_FULL_CSS}\n"
             "html,body{margin:0;padding:0;background:#fff;}"
             ".frag-wrap{display:inline-block;}"
@@ -234,6 +270,9 @@ class FragmentRenderer:
 
         self._page.loadFinished.connect(on_loaded)
         add_teardown(lambda: self._safe_disconnect(on_loaded))
+        expect_load = getattr(self._page, "expect_load", None)
+        if expect_load is not None:
+            expect_load()
         self._page.setHtml(doc, self._base)
         # A page without a view counts as hidden to Chromium: its renderer
         # process runs at IDLE priority and its timers wake at most once a
