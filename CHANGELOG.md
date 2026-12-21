@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- 可攜式單檔 HTML 匯出：檔案選單「匯出為可攜式 HTML（單檔）…」，以及命令列 `--export html-portable`（可加 `--embed-remote-images`）。輸出不含 `<base>`、`file://` 或本機絕對路徑，並依文件內容內嵌 Mermaid／KaTeX。
 - 打包版 Watchdog 驗證腳本 `tools/verify_packaged_watchdog.ps1` 與 Windows Sandbox 範本，涵蓋無 Python 的乾淨環境、打包版換連接埠、系統管理員安裝／升級／解除安裝，以及 SSH 遠端監看。
 
 ### Changed
