@@ -45,14 +45,22 @@ TAG_RE = re.compile(
     r"^v?(?P<core>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"
     r"(?:-rc\.(?P<rc>0|[1-9]\d*))?$"
 )
+# Matched against one line after trailing CR/LF are stripped, so `\s*$` cannot
+# cross into the next line. Do not search this pattern against a whole file.
 HEADING_RE = re.compile(
     r"^## \[((?:Unreleased)|(?:(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)))\]"
     r"(?: - (\d{4}-\d{2}-\d{2}))?\s*$"
 )
-VERSION_PY_RE = re.compile(r'^VERSION = "([^"]+)"\s*$', re.MULTILINE)
-INSTALLER_RE = re.compile(r'^#define MyAppVersion "([^"]+)"\s*$', re.MULTILINE)
+# `\s*$` is wrong on CRLF. `\s` matches `\r`, and `$` matches before `\n`, so a
+# following blank line (`\r\n`) lets `\s*` consume `\r\n\r`. Stay on this line:
+# horizontal whitespace, then one optional CR. The LF stays outside the match.
+VERSION_PY_RE = re.compile(r'^VERSION = "([^"]+)"[ \t]*\r?$', re.MULTILINE)
+INSTALLER_RE = re.compile(
+    r'^#define MyAppVersion "([^"]+)"[ \t]*\r?$',
+    re.MULTILINE,
+)
 RELEASE_NOTES_RE = re.compile(
-    r"^RELEASE_NOTES = \[.*?^\]\s*$",
+    r"^RELEASE_NOTES = \[.*?^\][ \t]*\r?$",
     re.MULTILINE | re.DOTALL,
 )
 TODO_RE = re.compile(r"\bTODO\b", re.IGNORECASE)
@@ -133,8 +141,12 @@ def release_notes_from_version_py(text: str) -> list[str]:
     match = RELEASE_NOTES_RE.search(text)
     if not match:
         raise BumpError("No RELEASE_NOTES list matched in app/version.py")
+    # A CRLF blank line used to leave the match ending in `\r\n\r`. splitlines()
+    # then produced a trailing '' and `[1:-1]` kept the closing `]`, which
+    # ast.literal_eval rejected. Drop trailing line endings before slicing.
+    body = match.group(0).rstrip("\r\n")
     notes: list[str] = []
-    for raw in match.group(0).splitlines()[1:-1]:
+    for raw in body.splitlines()[1:-1]:
         line = raw.strip().rstrip(",")
         if not line:
             continue
@@ -187,6 +199,16 @@ def extract_notes_from_section(section: str) -> list[str]:
     return notes
 
 
+def file_newline(text: str) -> str:
+    return "\r\n" if "\r\n" in text else "\n"
+
+
+def _using_newline(block: str, newline: str) -> str:
+    if newline == "\r\n":
+        return block.replace("\n", "\r\n")
+    return block
+
+
 def format_release_notes_block(notes: list[str]) -> str:
     if not notes or any(not note.strip() for note in notes):
         raise BumpError("RELEASE_NOTES must contain non-empty strings")
@@ -198,29 +220,56 @@ def format_release_notes_block(notes: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def replace_release_notes(text: str, notes: list[str]) -> str:
+    """Replace the RELEASE_NOTES list without eating the blank line after ``]``.
+
+    The pattern stops at the closing bracket and an optional CR. The source
+    newline after ``]`` stays put, so the new block must not add a second one.
+    When the match consumed that CR, put it back and the leftover LF is CRLF
+    again. ``re.sub`` is not used: a note containing backslashes would be
+    treated as a replacement template.
+    """
+    match = RELEASE_NOTES_RE.search(text)
+    if not match:
+        return text
+    block = format_release_notes_block(notes)
+    matched = match.group(0)
+    rest = text[match.end() :]
+    if rest.startswith("\n") and block.endswith("\n"):
+        block = block[:-1]
+        if matched.endswith("\r"):
+            block += "\r"
+    if file_newline(text) == "\r\n":
+        block = block.replace("\n", "\r\n")
+    return text[: match.start()] + block + rest
+
+
 def promote_changelog(text: str, version: str, stamp: str) -> str:
+    newline = file_newline(text)
     sections = changelog_sections(text)
     unreleased = next((item for item in sections if item[0] == "Unreleased"), None)
-    heading = f"## [{version}] - {stamp}\n"
+    heading = f"## [{version}] - {stamp}{newline}"
+    unreleased_template = _using_newline(UNRELEASED_TEMPLATE, newline)
+    release_template = _using_newline(RELEASE_TEMPLATE, newline)
     if unreleased is None:
-        insertion = UNRELEASED_TEMPLATE + heading + "\n" + RELEASE_TEMPLATE
+        insertion = unreleased_template + heading + newline + release_template
         # Keep the title line, then insert before the first version heading.
         first = next((item for item in sections if item[0] != "Unreleased"), None)
         if first is None:
-            body = text.rstrip() + "\n\n" + insertion
-            return body if body.endswith("\n") else body + "\n"
+            body = text.rstrip() + (newline * 2) + insertion
+            return body if body.endswith(newline) else body + newline
         return text[: first[2]] + insertion + text[first[2] :]
 
     _name, _date, start, end = unreleased
     body = text[start:end]
     body_lines = body.splitlines(keepends=True)
-    content = "".join(body_lines[1:]).lstrip("\n")
-    promoted = heading + ("\n" + content if content else "\n")
-    if not promoted.endswith("\n"):
-        promoted += "\n"
-    if not promoted.endswith("\n\n"):
-        promoted += "\n"
-    return text[:start] + UNRELEASED_TEMPLATE + promoted + text[end:]
+    content = "".join(body_lines[1:]).lstrip("\r\n")
+    promoted = heading + (newline + content if content else newline)
+    if not promoted.endswith(newline):
+        promoted += newline
+    if not promoted.endswith(newline * 2):
+        promoted += newline
+    return text[:start] + unreleased_template + promoted + text[end:]
 
 
 def replace_once(pattern: re.Pattern[str], repl: str, text: str, label: str) -> str:
@@ -322,11 +371,7 @@ def plan_bump(
                 "CHANGELOG.md has no notes for the new version; "
                 "fill ## [Unreleased] or pass --notes-from keep"
             )
-        new_version_text = RELEASE_NOTES_RE.sub(
-            format_release_notes_block(notes),
-            new_version_text,
-            count=1,
-        )
+        new_version_text = replace_release_notes(new_version_text, notes)
 
     return [
         PlannedFile(version_py, version_text, new_version_text),

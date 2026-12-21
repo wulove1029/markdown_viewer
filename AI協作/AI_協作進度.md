@@ -120,6 +120,16 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 16:27 — 修復 bump_version 的 Windows CRLF〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 根因：`tools/bump_version.py:62` 的 `RELEASE_NOTES_RE` 用 `\s*$`。CRLF 檔在 `]` 後若有空白行，`\s*` 會吃掉 `\r\n\r`，`splitlines()` 變成以 `']', ''` 結尾，`[1:-1]` 把 `]` 送進 `ast.literal_eval`，`--check` 報 `Unreadable RELEASE_NOTES entry: ]` 與 `RELEASE_NOTES in app/version.py is empty`。
+- `VERSION_PY_RE`（`:57`）與 `INSTALLER_RE`（`:58`）改為 `[ \t]*\r?$`，不再吞下一行。`HEADING_RE`（`:50`）只對已 `rstrip("\r\n")` 的單行做 match，`\s*$` 跨不到空白行，維持原樣。
+- `release_notes_from_version_py`（`:140`）在切行前 `rstrip("\r\n")`。`replace_release_notes`（`:223`）替換清單時留下 `]` 後面的換行，CRLF 檔的空白行還在，新區塊也用 CRLF。`promote_changelog`（`:247`）依檔案換行寫入，避免 CRLF changelog 被插進 LF。
+- **驗證**（Linux／Python 3.12.3）：`python3 tools/bump_version.py --check` 通過（1.41.0）。`pytest tests/test_bump_version.py` → 30 passed。`ruff check .` 通過。`python3 scripts/check_i18n.py` → catalogs OK。CRLF 案例在 `tests/test_bump_version.py:361`。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱。
+
 ### 2026-12-21 16:07 — 準備 v1.41.0 發布（未打 tag）〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
