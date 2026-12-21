@@ -96,13 +96,18 @@ files = [
     "app/library_content.py", "app/search_index.py", "app/web_security.py",
     "app/cli_export.py", "app/library_watch.py", "app/pdf_tounicode.py",
     "app/worker_relay.py", "app/agent_bundle.py", "app/agent_stop.py",
-    "app/export_image_fetch.py", "app/secret_store.py",
+    "app/export_image_fetch.py", "app/secret_store.py", "app/search_flow.py",
 ]
 
 [[tool.mypy.overrides]]
 module = "app.window"
 # Existing dynamic Qt/optional-object diagnostics (34 before TabState).
 # Keep TypedDict key/value diagnostics enabled during gradual adoption.
+disable_error_code = ["arg-type", "assignment", "attr-defined", "union-attr"]
+
+[[tool.mypy.overrides]]
+module = "app.search_flow"
+# Delegated MainWindow helpers use the same dynamic Qt/window attributes.
 disable_error_code = ["arg-type", "assignment", "attr-defined", "union-attr"]
 
 # Observe-only coverage baseline. Do not add --cov to pytest.ini addopts:
