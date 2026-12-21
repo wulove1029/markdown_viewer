@@ -26,6 +26,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QAction,
+    QDesktopServices,
     QDragEnterEvent,
     QDropEvent,
     QGuiApplication,
@@ -141,6 +142,11 @@ from .tab_state import TabState
 from .tag_colors import TagColorStore
 from .tag_flow import merged_tag_rows as merged_tag_rows
 from .tag_index import TagIndex
+from .tangram_links import (
+    TANGRAM_BASE_URL_KEY,
+    is_safe_http_url,
+    tangram_url_for_document,
+)
 from .text_loading import ASYNC_TEXT_BYTES, TextLoader
 from .text_positions import py_to_qt_position, qt_to_py_position
 from .theme import (
@@ -159,6 +165,7 @@ from .toolbar_utilities import (
 )
 from .translate_dialog import TranslationDialog
 from .updater import is_newer_version
+from .url_protocol import suggest_heading
 from .version import RELEASE_NOTES, VERSION
 from .wikilink_completion import completion_candidates
 from .worker_relay import WorkerRelay
@@ -4580,7 +4587,15 @@ QSplitter::handle:hover {{
             if wanted and norm(title) == wanted and isinstance(anchor, str) and anchor:
                 self._renderer.scroll_to(anchor)
                 return True
-        self.statusBar().showMessage("找不到指定的標題；已開啟原文件。", 5000)
+        titles = [title for _level, title, _anchor in self._panel.toc.entries()]
+        suggestion = suggest_heading(text, titles)
+        if suggestion:
+            self.statusBar().showMessage(
+                f"找不到指定的標題；最接近的是「{suggestion}」。已開啟原文件。",
+                5000,
+            )
+        else:
+            self.statusBar().showMessage("找不到指定的標題；已開啟原文件。", 5000)
         return False
 
     def _on_local_doc_clicked(self, path: str):
@@ -5260,11 +5275,47 @@ QSplitter::handle:hover {{
         self.raise_()
         self.activateWindow()
 
+    def _current_markdown_bytes(self) -> bytes | None:
+        if not self._current_file or not is_markdown(self._current_file):
+            return None
+        if self._edit_mode:
+            return self._editor.document().toPlainText().encode("utf-8")
+        try:
+            return Path(self._current_file).read_bytes()
+        except OSError:
+            return None
+
+    def _tangram_url_for_current(self) -> str | None:
+        raw = self._current_markdown_bytes()
+        if raw is None:
+            return None
+        base = str(QSettings(_ORG, _APP).value(TANGRAM_BASE_URL_KEY, "") or "")
+        try:
+            return tangram_url_for_document(raw, base)
+        except ValueError:
+            return None
+
+    def _copy_tangram_link(self) -> None:
+        url = self._tangram_url_for_current()
+        if not url or not is_safe_http_url(url):
+            self.statusBar().showMessage("目前文件沒有可用的 Tangram 連結。", 5000)
+            return
+        QGuiApplication.clipboard().setText(url)
+        self.statusBar().showMessage("已複製 Tangram 連結。", 4000)
+
+    def _open_in_tangram(self) -> None:
+        url = self._tangram_url_for_current()
+        if not url or not is_safe_http_url(url):
+            self.statusBar().showMessage("目前文件沒有可用的 Tangram 連結。", 5000)
+            return
+        QDesktopServices.openUrl(QUrl(url))
+
     def open_external_path(self, filepath: str, anchor: dict | None = None) -> None:
         """Entry for argv / IPC / URL launches: file, folder, or '' (focus only).
 
         *anchor* is ``{"heading": text}`` or ``{"line": n}`` (files only); it
         scrolls the opened document there through the pending-source-target path.
+        Optional ``mode`` is ``preview`` or ``source``.
         """
         self.bring_to_front()
         if not filepath:
@@ -5274,15 +5325,23 @@ QSplitter::handle:hover {{
             self.open_folder(path)
             return
         fragment = ""
+        mode = None
         if isinstance(anchor, dict):
             if isinstance(anchor.get("heading"), str) and anchor["heading"].strip():
                 fragment = "heading=" + quote(anchor["heading"], safe="")
             elif isinstance(anchor.get("line"), int) and anchor["line"] >= 1:
                 fragment = f"line={anchor['line']}"
+            raw_mode = anchor.get("mode")
+            if raw_mode in ("preview", "source"):
+                mode = raw_mode
         if fragment and path.is_file():
             self._open_document_target(filepath, fragment)
         else:
             self.open_path(filepath)
+        if mode == "source":
+            self._request_view_mode(view_mode.EDIT)
+        elif mode == "preview":
+            self._request_view_mode(view_mode.PREVIEW)
 
     def open_folder(self, folder: Path) -> None:
         """Add *folder* to the document libraries if needed and reveal it."""

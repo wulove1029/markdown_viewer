@@ -242,6 +242,9 @@ def _valid_ipc_anchor(anchor) -> bool:
     if not isinstance(anchor, dict):
         return False
     heading, line = anchor.get("heading"), anchor.get("line")
+    mode = anchor.get("mode")
+    if mode is not None and mode not in ("preview", "source"):
+        return False
     if heading is not None:
         return (isinstance(heading, str) and 0 < len(heading.strip()) <= MAX_HEADING_LENGTH
                 and not any(ord(c) < 32 or ord(c) == 127 for c in heading))
