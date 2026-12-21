@@ -178,22 +178,26 @@ def test_missing_image_falls_back_to_placeholder(tmp_path):
 
 
 def test_oversized_remote_image_falls_back_to_placeholder(tmp_path, monkeypatch):
-    class FakeResponse:
-        headers = {"Content-Length": str(REMOTE_IMAGE_MAX_TOTAL_BYTES + 1)}
+    from app import export_image_fetch
 
-        def __enter__(self):
-            return self
+    class FakeHeaders(dict):
+        def get(self, key, default=None):
+            return super().get(key, default)
 
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
+    class FakeBody:
         def read(self, _size):
             raise AssertionError("oversized images should not be read")
 
-    monkeypatch.setattr(
-        "app.pptx_export.urllib.request.urlopen",
-        lambda _url, timeout: FakeResponse(),
-    )
+    def fake_getaddrinfo(host, port, type=0, *args, **kwargs):
+        return [(2, type, 6, "", ("8.8.8.8", port))]
+
+    def fake_request_once(url, parsed, pinned_ip, timeout, proxy_url):
+        headers = FakeHeaders({"Content-Length": str(REMOTE_IMAGE_MAX_TOTAL_BYTES + 1)})
+        return 200, headers, FakeBody(), lambda: None
+
+    monkeypatch.setattr(export_image_fetch, "_proxy_url_for", lambda _parsed: None)
+    monkeypatch.setattr(export_image_fetch.socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(export_image_fetch, "_request_once", fake_request_once)
     out = tmp_path / "remote.docx"
 
     export_markdown_to_docx("![remote](https://example.test/huge.png)\n", out)

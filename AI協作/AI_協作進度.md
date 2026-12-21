@@ -120,6 +120,21 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 02:40 — Wave 1A P0：PPTX/DOCX 匯出圖片 SSRF 與 UNC 強化〔已實作＋已驗證〕
+**作者**：Grok（雲端代理）
+**類型**：實作
+- **問題**：`app/pptx_export.py` 舊 `_load_image_bytes` 對遠端圖直接 `urllib.request.urlopen`，無 SSRF／轉址／連接埠限制；本機路徑也未在 `Path.read_bytes()` 前擋 UNC／`file:`。DOCX 共用同一載入函式。
+- **改動**：
+  - 新增 Qt-free `app/export_image_fetch.py`：只允許 http/https 與 80/443、拒絕 userinfo 與 localhost／`.localhost`／`.local`；`socket.getaddrinfo(..., SOCK_STREAM)` 檢查每一筆位址，並展開 IPv4-mapped／6to4／Teredo／NAT64；無 proxy 時把連線釘在已驗證 IP（保留 Host／SNI）；有系統 proxy 時只做預檢，殘餘風險寫在模組 docstring。
+  - 轉址最多 3 次且每跳重驗；單圖 5s、整次匯出 30s monotonic deadline、單圖與總量 8 MiB。失敗只記 scheme／host／reason，回 `None` 以維持既有 placeholder。
+  - 明確 UNC、裝置命名空間、percent-encoded 與 `file:` 來源在任何 `Path.exists()`／`read_bytes()` 前拒絕；筆記本身在 UNC 上時，相對路徑仍可讀同目錄圖。`_load_image_bytes` 簽章不變。
+- **驗證**：
+  - `python3 -m pytest tests/test_export_image_fetch.py tests/test_pptx_export.py tests/test_docx_export.py tests/test_markdown_dialect_d1b.py -q` → 111 passed。
+  - `python3 -m ruff check .` → All checks passed。
+  - `python3 -m mypy app/export_image_fetch.py` → Success。完整 `mypy` 在此 Linux 環境因 Windows API 殘留 10 個既有錯誤（CI 為 Windows）。
+  - 完整 `pytest tests/` 在此環境於無關 Qt 測試 segfault；排除 crash／WebEngine 後 3356 passed、57 failed、151 skipped。失敗集中在 Windows 路徑／IPC／Watchdog 與 Linux HTML CLI，與本次匯出圖片載入無關。
+**→ 下一棒**：無，待 PR／CI。
+
 ### 2026-12-21 02:28 — Wave 1B：repo hygiene 與進度文件收斂〔已實作＋已驗證〕
 **作者**：Grok（雲端代理）
 **類型**：實作
