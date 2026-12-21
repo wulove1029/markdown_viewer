@@ -120,6 +120,30 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 06:20 — Phase 3 Wave 3.0：合併 main（Tangram 雙向連結）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #15 與 `main` 的 `aa54738`（Phase 3 Wave 3.2 Tangram 雙向連結）衝突：`pyproject.toml` mypy 目標、`AI協作/AI_協作進度.md` 進度紀錄頂部。`app/menu_flow.py` 與 `app/settings_dialog.py` 自動合併。
+- 兩邊都保留：mypy 同時列入 `app/i18n.py` 與 `app/tangram_links.py`。工具選單保留「複製 Tangram 連結」「在 Tangram 中開啟」；偏好設定同時保留 `ui_language` 與 `tangram_base_url`。進度紀錄本合併節在上，其後保留本 PR 的 i18n 節與 `main` 的 Wave 3.2 節。
+- **驗證**（Linux／Python 3.13.18）：`ruff check .` 通過。`mypy --platform win32` → 25 source files, no issues。`python scripts/check_i18n.py` → catalogs OK。`pytest tests/test_i18n.py tests/test_tangram_links.py tests/test_settings_dialog.py tests/test_settings_dialog_theme.py tests/test_menu_flow.py tests/test_window_integration.py` → 249 passed。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #15。
+
+### 2026-12-21 06:10 — Phase 3 Wave 3.0：i18n 基礎（zh-TW / en）〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/i18n.py`：自訂目錄（不用 Qt `.ts/.qm`），API 含 `t`／`get_language`／`set_language`／`resolve_language`／`get_vditor_lang`／`get_web_strings`。`system` 依 Qt/OS locale，`zh*` → `zh-TW`，其餘 → `en`；缺 key 回退 zh-TW 再回傳 key。
+- `app/settings_dialog.py:67-71`、`:204-218`、`:727-729` 新增 `ui_language`（預設 `system`）與外觀頁語言選單（系統預設／繁體中文／English）及重新啟動提示；核心對話框標籤改走 `t()`。`main.py:437-439` 啟動時 `initialize_from_settings()`。
+- `assets/i18n_bridge.js` 由 `app/wysiwyg_view.py:132-143`、`:473-477` 內嵌注入；Vditor `lang` 改 `get_vditor_lang()`，預設仍為 `zh_TW`。`app/menu_flow.py` 頂層選單與匯出標籤改 `t()`。未改 `app/window.py`。
+- `scripts/check_i18n.py` 與 `tests/test_i18n.py` 檢查 key／placeholder 對齊與設定持久化。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整基線）：
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 24 source files。
+  - `python scripts/check_i18n.py` → catalogs OK。
+  - `pytest tests/test_i18n.py tests/test_settings_dialog.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_pdf_export.py tests/test_release_validation.py tests/test_vditor_glue_js.py` → 274 passed, 4 skipped。
+  - 全套 `pytest tests/` 在 Linux 有既有 Windows 路徑／Watchdog 失敗與一次 Qt segfault；與本波 i18n 無關，交 Windows CI 驗收。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱。
+
 ### 2026-12-21 05:55 — Phase 3 Wave 3.2：合併 main（menu_flow）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步
