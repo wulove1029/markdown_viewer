@@ -24,12 +24,14 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-TAIPEI = ZoneInfo("Asia/Taipei")
+# Asia/Taipei has used UTC+8 with no DST since 1979. A fixed offset keeps the
+# default release date correct on Windows, where zoneinfo needs the tzdata
+# package that this repository does not install.
+TAIPEI = timezone(timedelta(hours=8), name="Asia/Taipei")
 
 EXIT_OK = 0
 EXIT_VALIDATION = 1

@@ -316,3 +316,10 @@ def test_default_date_uses_taipei_today(tmp_path, monkeypatch):
     assert code == bv.EXIT_OK
     changelog = (tmp_path / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "## [1.41.0] - 2026-12-21" in changelog
+
+
+def test_taipei_today_does_not_need_tzdata():
+    today = bv.taipei_today()
+    utc_plus_eight = bv.datetime.now(bv.TAIPEI).date()
+    assert today == utc_plus_eight
+    assert bv.TAIPEI.utcoffset(None) == bv.timedelta(hours=8)

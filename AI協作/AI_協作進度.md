@@ -120,6 +120,14 @@ Windows 11 + PowerShell 5.1；Python 3.14（`py -3`）；PySide6。
 
 ## 進度紀錄
 
+### 2026-12-21 02:35 — 修正 Windows CI：bump_version 不再依賴 tzdata〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- Windows CI `tests` 在收集 `tests/test_bump_version.py` 時失敗：`tools/bump_version.py:32` 的 `ZoneInfo("Asia/Taipei")` 需要 `tzdata`，而 `requirements.lock` 沒有這個套件。
+- 改用固定 UTC+8（Asia/Taipei 自 1979 年起無日光節約），`tools/bump_version.py` 不再 import `zoneinfo`。
+- 驗證：`tests/test_bump_version.py` 含新測試通過；`ruff check .` 通過；`bump_version.py --check` 通過。
+**→ 下一棒**：等 PR #2 的 Windows CI 重跑。
+
 ### 2026-12-21 02:40 — Wave 1C 發布自動化與打包 Watchdog 驗證工具〔已實作＋待驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
