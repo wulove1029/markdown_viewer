@@ -151,6 +151,15 @@ def build_menu_bar(self):
     view_menu.addAction(command_act("view.zoom_out", "縮小"))
     view_menu.addAction(command_act("view.zoom_reset", "重設縮放"))
     view_menu.addSeparator()
+    self._compare_toggle_action = command_act(
+        "view.compare_toggle", "切換右側對照視窗"
+    )
+    view_menu.addAction(self._compare_toggle_action)
+    self._compare_close_action = act("關閉右側對照視窗", self._close_compare_pane)
+    self._compare_close_action.setEnabled(False)
+    view_menu.addAction(self._compare_close_action)
+    view_menu.addAction(command_act("view.compare_focus", "切換對照窗格焦點"))
+    view_menu.addSeparator()
     view_menu.addAction(command_act("tabs.next", "下一個分頁"))
     view_menu.addAction(command_act("tabs.previous", "上一個分頁"))
     view_menu.addAction(command_act("tabs.close", "關閉分頁"))
@@ -634,6 +643,10 @@ def build_tab_context_menu(self, idx: int):
     )
 
     menu.addSeparator()
+    compare_action = menu.addAction("在右側對照開啟")
+    compare_action.triggered.connect(
+        lambda _checked=False, path=key: self._open_tab_in_compare(path)
+    )
     detach_action = menu.addAction("移至新視窗")
     detach_action.setEnabled(self._can_detach_tab(idx))
     detach_action.triggered.connect(

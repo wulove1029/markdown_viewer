@@ -120,6 +120,20 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 06:20 — Phase 3 Wave 3.3：唯讀雙文件對照〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/compare_view.py`：`ComparePane` 為嚴格唯讀對照窗格。啟動只把主工作區包進 `compareSplit`，不建立第二個 `RendererView`／`PdfView`；開啟後才惰性建立，關閉時隱藏並 `release_views()`。右側永不建立可寫 `QTextDocument`、不寫檔、不改 `MainWindow._tab_state`。同檔或已開啟未存分頁讀 `editor_document.toPlainText()`，並以 debounce 聽 `contentsChange`；未存內容顯示「未儲存內容」。關閉檔走 `read_text_detailed`。UNC／不存在／不支援格式只顯示狀態訊息。同步捲動預設關閉。
+- `app/window.py` 只做薄轉呼叫；`app/menu_flow.py` 檢視選單加入「切換右側對照視窗」「關閉右側對照視窗」，分頁內容選單加入「在右側對照開啟」。`Ctrl+\` 無衝突；`F6` 僅在對照窗格開啟時啟用。`app/session_state.py` 可選保存 `compare_split_ratio`。
+- 測試：`tests/test_compare_view.py`；`tests/test_menu_flow.py` 分頁選單標籤補上新動作。
+- 驗證（Linux／Python 3.13.18；Windows CI 為完整驗收）：
+  - `pytest tests/test_compare_view.py tests/test_shortcuts.py tests/test_menu_flow.py tests/test_session_restore.py tests/test_sidebar_width_state.py tests/test_agents_only_view.py` → 54 passed, 1 skipped。
+  - `pytest tests/test_window_integration.py tests/test_session_state_edit_backends.py` → 通過（含於 180 passed）。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 25 source files。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
+
 ### 2026-12-21 05:55 — Phase 3 Wave 3.2：合併 main（menu_flow）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

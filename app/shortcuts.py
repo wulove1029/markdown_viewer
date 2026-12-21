@@ -244,6 +244,22 @@ WINDOW_SHORTCUTS: tuple[ShortcutSpec, ...] = (
         "主視窗",
         "_open_mermaid_workspace",
     ),
+    ShortcutSpec(
+        "view.compare_toggle",
+        "檢視與工具",
+        "切換右側對照視窗",
+        ("Ctrl+\\",),
+        "主視窗",
+        "_toggle_compare_pane",
+    ),
+    ShortcutSpec(
+        "view.compare_focus",
+        "檢視與工具",
+        "切換主文件／對照窗格焦點",
+        ("F6",),
+        "對照視窗開啟時",
+        "_toggle_compare_focus",
+    ),
 )
 
 
