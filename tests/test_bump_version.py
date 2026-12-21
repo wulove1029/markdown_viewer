@@ -323,3 +323,111 @@ def test_taipei_today_does_not_need_tzdata():
     utc_plus_eight = bv.datetime.now(bv.TAIPEI).date()
     assert today == utc_plus_eight
     assert bv.TAIPEI.utcoffset(None) == bv.timedelta(hours=8)
+
+
+def _to_crlf(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+def _normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n")
+
+
+def _crlf_repo_texts() -> dict[str, str]:
+    """LF fixtures with a blank line after RELEASE_NOTES and MyAppVersion."""
+    version = VERSION_PY
+    if not version.endswith("\n"):
+        version += "\n"
+    # Blank line after the closing bracket, matching app/version.py.
+    version += '\nGITHUB_OWNER = "wulove1029"\n'
+    installer = INSTALLER.replace(
+        '#define MyAppVersion "1.40.0"\n',
+        '#define MyAppVersion "1.40.0"\n\n',
+    )
+    return {
+        "app/version.py": version,
+        "installer.iss": installer,
+        "CHANGELOG.md": CHANGELOG_UNRELEASED,
+    }
+
+
+def _write_ended_repo(root: Path, newline: str) -> None:
+    (root / "app").mkdir(parents=True)
+    for rel, text in _crlf_repo_texts().items():
+        payload = text.replace("\n", newline) if newline != "\n" else text
+        (root / rel).write_bytes(payload.encode("utf-8"))
+
+
+def test_release_notes_from_version_py_crlf_blank_line():
+    lf = _crlf_repo_texts()["app/version.py"]
+    crlf = _to_crlf(lf)
+    assert b"\r\n\r\nGITHUB_OWNER" in crlf.encode("utf-8")
+    assert bv.release_notes_from_version_py(crlf) == [
+        "Old note one.",
+        "Old note two.",
+    ]
+    assert bv.release_notes_from_version_py(crlf) == bv.release_notes_from_version_py(lf)
+
+
+def test_unreadable_release_note_message_on_crlf():
+    lf = _crlf_repo_texts()["app/version.py"].replace('"Old note two."', "1")
+    with pytest.raises(bv.BumpError, match=r"Unreadable RELEASE_NOTES entry:.*1,") as caught:
+        bv.release_notes_from_version_py(_to_crlf(lf))
+    message = str(caught.value)
+    assert "]" not in message.split("entry:", 1)[1]
+
+
+def test_version_and_installer_patterns_stay_on_crlf_line():
+    version = _to_crlf('VERSION = "1.40.0"\n\n# comment\n')
+    version_match = bv.VERSION_PY_RE.search(version)
+    assert version_match is not None
+    assert version_match.group(1) == "1.40.0"
+    assert version_match.group(0) == 'VERSION = "1.40.0"\r'
+    assert version[version_match.end() :].startswith("\n\r\n# comment")
+
+    installer = _to_crlf('#define MyAppVersion "1.40.0"\n\n#define MyAppPublisher "Jerry"\n')
+    installer_match = bv.INSTALLER_RE.search(installer)
+    assert installer_match is not None
+    assert installer_match.group(1) == "1.40.0"
+    assert installer_match.group(0) == '#define MyAppVersion "1.40.0"\r'
+    assert installer[installer_match.end() :].startswith("\n\r\n#define MyAppPublisher")
+
+    heading = "## [1.40.0] - 2026-11-12\r\n"
+    heading_match = bv.HEADING_RE.match(heading.rstrip("\r\n"))
+    assert heading_match is not None
+    assert heading_match.group(1) == "1.40.0"
+    assert heading_match.group(2) == "2026-11-12"
+
+
+def test_check_and_bump_match_on_crlf_checkout(tmp_path):
+    lf_root = tmp_path / "lf"
+    crlf_root = tmp_path / "crlf"
+    _write_ended_repo(lf_root, "\n")
+    _write_ended_repo(crlf_root, "\r\n")
+
+    crlf_check = run_cli(crlf_root, "--check")
+    assert crlf_check.returncode == bv.EXIT_OK, crlf_check.stderr
+    assert "Unreadable RELEASE_NOTES entry" not in crlf_check.stderr
+    assert "RELEASE_NOTES in app/version.py is empty" not in crlf_check.stderr
+    assert bv.main(["--root", str(lf_root), "--check"]) == bv.EXIT_OK
+
+    args = ["1.41.0", "--date", "2026-12-21", "--notes-from", "changelog"]
+    assert bv.main(["--root", str(lf_root), *args]) == bv.EXIT_OK
+    assert bv.main(["--root", str(crlf_root), *args]) == bv.EXIT_OK
+
+    for rel in ("app/version.py", "installer.iss", "CHANGELOG.md"):
+        lf_text = (lf_root / rel).read_text(encoding="utf-8")
+        crlf_bytes = (crlf_root / rel).read_bytes()
+        crlf_text = crlf_bytes.decode("utf-8")
+        assert b"\r\n" in crlf_bytes
+        assert crlf_text.replace("\r\n", "").count("\n") == 0
+        assert _normalize_newlines(crlf_text) == _normalize_newlines(lf_text)
+
+    crlf_version = (crlf_root / "app" / "version.py").read_bytes()
+    assert b']\r\n\r\nGITHUB_OWNER = "wulove1029"' in crlf_version
+    assert b"First unreleased note." in crlf_version
+    assert b"Old note one." not in crlf_version
+    lf_version = (lf_root / "app" / "version.py").read_text(encoding="utf-8")
+    assert ']\n\nGITHUB_OWNER = "wulove1029"' in lf_version
+
+    assert run_cli(crlf_root, "--check").returncode == bv.EXIT_OK
