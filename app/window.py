@@ -948,6 +948,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(act("匯出 PPT…", self._export_pptx))
         file_menu.addAction(act("匯出 Word…", self._export_docx))
         file_menu.addAction(act("匯出 HTML…", self._export_html))
+        file_menu.addAction(act("匯出為可攜式 HTML（單檔）…", self._export_html_portable))
         file_menu.addSeparator()
         file_menu.addAction(act("離開", self.close))
 
@@ -2691,6 +2692,7 @@ QSplitter::handle:hover {{
         menu.addAction("匯出 PowerPoint…", self._export_pptx)
         menu.addAction("匯出 Word…", self._export_docx)
         menu.addAction("匯出 HTML…", self._export_html)
+        menu.addAction("匯出為可攜式 HTML（單檔）…", self._export_html_portable)
 
         generation = getattr(view, "_generation", None)
         anchor_script = """
@@ -2812,6 +2814,8 @@ QSplitter::handle:hover {{
         export_docx_act.triggered.connect(self._export_docx)
         export_html_act = menu.addAction("匯出 HTML…")
         export_html_act.triggered.connect(self._export_html)
+        export_portable_act = menu.addAction("匯出為可攜式 HTML（單檔）…")
+        export_portable_act.triggered.connect(self._export_html_portable)
 
         menu.addSeparator()
         insert_image_act = menu.addAction("插入圖片…")
@@ -6637,6 +6641,20 @@ QSplitter::handle:hover {{
         if self._active_edit_backend != edit_backend.WYSIWYG_BACKEND:
             self._editor.commit_input_composition()
         export_actions.export_html(self)
+
+    def _export_html_portable(self):
+        if self._active_edit_backend != edit_backend.WYSIWYG_BACKEND:
+            self._editor.commit_input_composition()
+        if (
+            self._edit_mode
+            and self._active_edit_backend == edit_backend.WYSIWYG_BACKEND
+        ):
+            self._request_live_wysiwyg_snapshot(
+                lambda: export_actions.export_html_portable(self),
+                purpose="匯出可攜式 HTML",
+            )
+            return
+        export_actions.export_html_portable(self)
 
     def _export_single_page(self, dims):
         export_actions.export_single_page(self, dims)
