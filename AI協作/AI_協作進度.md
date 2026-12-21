@@ -35,7 +35,7 @@
 
 ## 專案速覽（2026-07-08 更新）
 
-PySide6 桌面版 Markdown 閱讀器（v1.12.0），支援 Mermaid 圖表、PDF 匯出、
+PySide6 桌面版 Markdown 閱讀器（目前版本見 `CHANGELOG.md`），支援 Mermaid 圖表、PDF 匯出、
 Windows 檔案關聯（Inno Setup 安裝檔），可打包成 MarkdownViewer.exe。
 
 ### 架構/資料鏈
@@ -51,7 +51,7 @@ renderer/PDF view 共用）。
 | 路徑 | 內容 |
 |---|---|
 | `main.py` | 進入點：QApplication、單檔開啟、例外掛勾 |
-| `app/window.py` | 主視窗（約 2629 行）：分頁列、開檔、renderer 切換 |
+| `app/window.py` | 主視窗：分頁列、開檔、renderer 切換 |
 | `installer.iss` | Inno Setup 安裝檔＋ .md 檔案關聯 |
 | `AI協作/` | 本協作資料夾（規範、討論版、status.json） |
 
@@ -66,7 +66,7 @@ renderer/PDF view 共用）。
 
 ### 環境
 
-Windows 11 + PowerShell 5.1；Python 3.14（`py -3`）；PySide6。
+Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 一致）；PySide6。
 啟動：`py -3 main.py [檔案.md]`。
 
 ---
@@ -125,10 +125,10 @@ Windows 11 + PowerShell 5.1；Python 3.14（`py -3`）；PySide6。
 **類型**：實作
 - Windows CI `tests` 在收集 `tests/test_bump_version.py` 時失敗：`tools/bump_version.py:32` 的 `ZoneInfo("Asia/Taipei")` 需要 `tzdata`，而 `requirements.lock` 沒有這個套件。
 - 改用固定 UTC+8（Asia/Taipei 自 1979 年起無日光節約），`tools/bump_version.py` 不再 import `zoneinfo`。
-- 驗證：`tests/test_bump_version.py` 含新測試通過；`ruff check .` 通過；`bump_version.py --check` 通過。
-**→ 下一棒**：等 PR #2 的 Windows CI 重跑。
+- 驗證：`tests/test_bump_version.py` 含新測試通過；`ruff check .` 通過；`bump_version.py --check` 通過。PR #2 的 Windows CI 其後全綠。
+**→ 下一棒**：無，待使用者審閱 PR #2。
 
-### 2026-12-21 02:40 — Wave 1C 發布自動化與打包 Watchdog 驗證工具〔已實作＋待驗證〕
+### 2026-12-21 02:40 — Wave 1C 發布自動化與打包 Watchdog 驗證工具〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
 - 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
@@ -136,8 +136,37 @@ Windows 11 + PowerShell 5.1；Python 3.14（`py -3`）；PySide6。
 - `.github/workflows/release.yml`：tag 觸發後先 `--check`，不再在 runner 上改版號；產生並自核 `SHA256SUMS.txt`；穩定 tag `prerelease: false`、`vX.Y.Z-rc.N` 為 `true`；仍建立 draft；上傳後核對 digest 並寫 Job Summary。
 - `app/updater.py`：`_version_tuple` 只取數字核心，預覽後綴不進入穩定通道比較。
 - 新增 `tools/verify_packaged_watchdog.ps1`、`tools/verify_packaged_watchdog.wsb.template`、`tools/VERIFY_PACKAGED_WATCHDOG.md`。
-- 驗證：`bump_version.py --check` 通過；相關 pytest 除 Linux 上既有的 `test_download_sanitizes_traversal_name`（`Path.name` 不拆 `\\`）外通過；`ruff check .` 通過。本機 mypy 非 Windows CI 環境，見 PR 說明。
-**→ 下一棒**：Windows CI 與人工審閱 PR。
+- 驗證：`bump_version.py --check` 通過；相關 pytest 除 Linux 上既有的 `test_download_sanitizes_traversal_name`（`Path.name` 不拆 `\\`）外通過；`ruff check .` 通過。Windows CI（pytest／ruff／mypy）在 `4e3d9cf` 全綠。
+**→ 下一棒**：無，待使用者審閱 PR #2。
+
+### 2026-12-21 02:40 — Wave 1A P0：PPTX/DOCX 匯出圖片 SSRF 與 UNC 強化〔已實作＋已驗證〕
+**作者**：Grok（雲端代理）
+**類型**：實作
+- **問題**：`app/pptx_export.py` 舊 `_load_image_bytes` 對遠端圖直接 `urllib.request.urlopen`，無 SSRF／轉址／連接埠限制；本機路徑也未在 `Path.read_bytes()` 前擋 UNC／`file:`。DOCX 共用同一載入函式。
+- **改動**：
+  - 新增 Qt-free `app/export_image_fetch.py`：只允許 http/https 與 80/443、拒絕 userinfo 與 localhost／`.localhost`／`.local`；`socket.getaddrinfo(..., SOCK_STREAM)` 檢查每一筆位址，並展開 IPv4-mapped／6to4／Teredo／NAT64；無 proxy 時把連線釘在已驗證 IP（保留 Host／SNI）；有系統 proxy 時只做預檢，殘餘風險寫在模組 docstring。
+  - 轉址最多 3 次且每跳重驗；單圖 5s、整次匯出 30s monotonic deadline、單圖與總量 8 MiB。失敗只記 scheme／host／reason，回 `None` 以維持既有 placeholder。
+  - 明確 UNC、裝置命名空間、percent-encoded 與 `file:` 來源在任何 `Path.exists()`／`read_bytes()` 前拒絕；筆記本身在 UNC 上時，相對路徑仍可讀同目錄圖。`_load_image_bytes` 簽章不變。
+- **驗證**：
+  - `python3 -m pytest tests/test_export_image_fetch.py tests/test_pptx_export.py tests/test_docx_export.py tests/test_markdown_dialect_d1b.py -q` → 111 passed。
+  - `python3 -m ruff check .` → All checks passed。
+  - `python3 -m mypy app/export_image_fetch.py` → Success。完整 `mypy` 在此 Linux 環境因 Windows API 殘留 10 個既有錯誤（CI 為 Windows）。
+  - 完整 `pytest tests/` 在此環境於無關 Qt 測試 segfault；排除 crash／WebEngine 後 3356 passed、57 failed、151 skipped。失敗集中在 Windows 路徑／IPC／Watchdog 與 Linux HTML CLI，與本次匯出圖片載入無關。
+**→ 下一棒**：無，待 PR／CI。
+
+### 2026-12-21 02:28 — Wave 1B：repo hygiene 與進度文件收斂〔已實作＋已驗證〕
+**作者**：Grok（雲端代理）
+**類型**：實作
+- `.gitignore:18-29`：`.pytest_tmp*/` 放寬為 `.pytest_*/`，新增 `.codex_*/`、`.coverage`、`.coverage.*`、`coverage.xml`、`htmlcov/`。`git ls-files` 沒有任何路徑符合這些新規則；既有被 `*.log` 蓋到但仍追蹤的 3 個 `docs/upgrades/evidence-2026-09-08/*.log` 維持原樣。
+- 根目錄舊 `PROGRESS.md`（停在 v1.36.0）原文歸檔到 `docs/archive/PROGRESS-至-v1.36.0.md`；根目錄改為 5 行指標，指向本檔（即時進度）、`CHANGELOG.md`（版本歷史）與歸檔檔。`docs/upgrades/` 全部保留，未改寫 git history。
+- 本檔局部修正：`AI協作/AI_協作進度.md:38` 拿掉過時的 v1.12.0、改指向 `CHANGELOG.md`；`:54` 拿掉 `app/window.py` 過時行數；`:69` Python 3.14 改為 3.13（對齊 `pyproject.toml`、`.github/workflows/ci.yml`、`release.yml`、`DEVELOPMENT.md`）；`:498` 回鏈改指向本檔。`⚙ 協作設定` 表由檢視器讀寫，未改。
+- 全庫搜尋 `PROGRESS.md`：測試與腳本沒有讀取該檔；其餘命中是 `docs/upgrades/`、`docs/plans/` 的歷史敘述。
+- **驗證**（本雲端環境為 Linux／Python 3.13.18，專案 CI 目標是 Windows）：
+  - `ruff check .`：All checks passed。
+  - `mypy --platform win32`：Success: no issues found in 17 source files。未加 `--platform win32` 時，Linux 上會報 9 個 `ctypes` Windows API 錯誤，與本次文件改動無關。
+  - `pytest tests/test_agent_bundle.py::test_tracked_bundle_is_never_converted_on_checkout tests/test_release_notes.py`：3 passed。
+  - 全套 `pytest tests/`：Linux 上 3536 passed、193 skipped、46 failed、1 deselected（`test_window_calls_dock_shutdown_on_about_to_quit` 在 Linux Qt 會 segfault）。抽樣失敗案例在 `main` 同樣失敗，屬 Windows 路徑／安裝假設，不是這次文件改動造成。Windows CI 才是完整驗收。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
 
 ### 2026-11-12 13:34（公司電腦）— 1.40.0 發布〔已發版〕
 **作者**：Claude。使用者在本 session 同意把 Watchdog 1.4.0 放進 repo，並指示「直接打包 推上github 再發新版通知」；本機打包實測依使用者指示略過。
@@ -514,7 +543,7 @@ Windows 11 + PowerShell 5.1；Python 3.14（`py -3`）；PySide6。
 - 同一新版完整探針30暖樣本：full文字P95 9303.96→1492.70ms、首屏1777.14→1233.83ms、同步57.14→40.45ms；guard設定/資料不變。並非全部離屏高亮完成或500ms目標達成。
 - 最終一般回歸2173passed150skipped2warnings，相關Chromium117passed且lifetime probe無錯誤；HTML/PDF獨立snapshot匯出關閉延後高亮，完整語法與原稿保留。
 - fresh獨立驗收：另跑22passed8.26s，核對報告數字與限制通過；重算619來源和EXE/installer SHA與大小全部相符。本機候選`upgrade-20261023-code-preview`建置前後來源一致，包內EXE隔離smoke4樣本passed，三個最終guard設定/資料不變。正式發布、實機安裝升級、IME/DPI未驗證。
-- 證據與未驗事項：`docs/upgrades/2026-10-23-code-preview-performance.md`。進度接續以根目錄`PROGRESS.md`為準。
+- 證據與未驗事項：`docs/upgrades/2026-10-23-code-preview-performance.md`。進度接續以 `AI協作/AI_協作進度.md` 為準。
 
 ### 2026-08-18 — v1.23.0：啟動慢（第一次開啟等很久才出現內容）根因定案＋修正〔已實作＋已驗證＋已發布〕
 
