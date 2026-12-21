@@ -500,7 +500,9 @@ def open_preferences(window):
         current_theme=window.theme_name,
         current_zoom=window.content_zoom,
     )
-    if dialog.exec() != QDialog.DialogCode.Accepted:
+    from .accessibility import exec_with_focus_restore
+
+    if exec_with_focus_restore(dialog) != QDialog.DialogCode.Accepted:
         return
     r = dialog.results
     window._apply_content_zoom(r["content_zoom"])

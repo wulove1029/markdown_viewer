@@ -120,6 +120,16 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 07:20 — Phase 3 Wave 3.5：鍵盤導覽與無障礙〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/accessibility.py`（分頁順序、`FocusTrap`、`exec_with_focus_restore`、F6 `cycle_main_window_focus`、WCAG 對比、同範圍快捷鍵衝突）與 `app/i18n.py` `t()`。主視窗只在建構結尾呼叫 `apply_main_window_tab_order`／`set_accessible_names_main_window`（`app/window.py`）。設定、快捷鍵、命令面板、全域搜尋改走同一組薄掛鉤；Esc 關閉命令面板／快捷鍵／設定時還原焦點，全域搜尋與比較窗格 Esc 亦還原。`Ctrl+\\`、`F6`、`Ctrl+Shift+H` 登記在 `app/shortcuts.py`。
+- 淺色 `text_subtle` 調為 `#656c75`（視窗底 `#f4f5f7` 上 ≥ 4.5:1）。輸入框、工具列與清單焦點環改為 `FOCUS_BORDER`（2px）。
+- 新增 `tests/test_accessibility.py`、`scripts/check_i18n.py`、`docs/Phase3_NB000_驗收清單.md`。匯出仍用系統 `QFileDialog`，分頁順序由平台對話框負責。選單補上比較窗格、F6 與跨文件取代，讓快捷鍵登錄與 `QAction.data` 一對一。
+- 驗證（Linux／offscreen）：`ruff check .` 通過。`python scripts/check_i18n.py` → 37 keys × 2 locales、0 violations。`pytest` 上述無障礙／快捷鍵／選單／視窗／搜尋 → 223 passed。`mypy --platform win32` 仍在既有 `app/diagnostics.py:72` `max()` 多載失敗（本波未改該檔）。
+**→ 下一棒**：無，待使用者審閱 PR；NB000 實機清單留待 Windows 裝置勾選。
+
 ### 2026-12-21 05:42 — Phase 2A PR 3：合併 main（可攜式 HTML 匯出）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

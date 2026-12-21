@@ -739,6 +739,10 @@ class MainWindow(QMainWindow):
         self._load_user_css()
         self._apply_theme()
         self._refresh_tags_panel()
+        # Accessibility: apply tab order and accessible names once layout is set.
+        from . import accessibility as _a11y
+        _a11y.apply_main_window_tab_order(self)
+        _a11y.set_accessible_names_main_window(self)
         # Bind the delayed check to this window so closing it during startup
         # cancels the callback instead of invoking a deleted Python wrapper.
         QTimer.singleShot(2000, self, self._check_updates_silent)
@@ -963,7 +967,10 @@ class MainWindow(QMainWindow):
         )
 
     def _show_shortcuts(self):
-        ShortcutDialog(self._theme, self).exec()
+        from .accessibility import exec_with_focus_restore
+
+        dialog = ShortcutDialog(self._theme, self)
+        exec_with_focus_restore(dialog)
 
     def _toggle_focus_workspace(self):
         self._workspace_controls.toggle_focus()
@@ -1002,6 +1009,14 @@ class MainWindow(QMainWindow):
             )
         ):
             self._close_search()
+            event.accept()
+            return
+        if (
+            event.key() == Qt.Key.Key_Escape
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            and getattr(self, "_compare_pane_open", False)
+        ):
+            self._toggle_compare_pane()
             event.accept()
             return
         super().keyPressEvent(event)
@@ -1313,6 +1328,43 @@ QSplitter::handle:hover {{
         return search_flow.toggle_search(self)
 
     def _open_global_search(self):
+        return search_flow.open_global_search(self)
+
+    # Wave 3.3: split compare pane ----------------------------------------
+
+    def _toggle_compare_pane(self):
+        """Open or close the side-by-side compare pane (Ctrl+\\).
+
+        The pane surface itself lands with the compare-view work. This hook
+        records the widget that had focus so Esc can give it back, and so F6
+        can keep moving through the Qt chrome instead of getting stuck.
+        """
+        from .accessibility import FocusTrap
+
+        if not getattr(self, "_compare_pane_open", False):
+            self._compare_focus_trap = FocusTrap.capture()
+            self._compare_pane_open = True
+            self.statusBar().showMessage(
+                "比較窗格已開啟。F6 切換焦點，Esc 關閉並還原焦點。", 3000
+            )
+            return
+        self._compare_pane_open = False
+        trap = getattr(self, "_compare_focus_trap", None)
+        self._compare_focus_trap = None
+        if trap is not None:
+            trap.release()
+        self.statusBar().showMessage("比較窗格已關閉，焦點已還原。", 3000)
+
+    def _focus_toggle_compare_pane(self):
+        """Move keyboard focus to the next window region (F6)."""
+        from .accessibility import cycle_main_window_focus
+
+        cycle_main_window_focus(self)
+
+    # Wave 3.4: cross-file global replace ----------------------------------
+
+    def _open_global_replace(self):
+        """Open the cross-file global search & replace panel (Ctrl+Shift+H)."""
         return search_flow.open_global_search(self)
 
     def _open_global_search_result(

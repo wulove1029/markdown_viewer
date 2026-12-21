@@ -73,7 +73,7 @@ LIGHT = Theme(
     border="#e0e4ea",
     text="#273343",
     text_muted="#515760",
-    text_subtle="#707780",
+    text_subtle="#656c75",
     accent="#456b9e",
     accent_hover="#244f9f",
     accent_soft="#dce6ff",
@@ -517,7 +517,7 @@ QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover {{
     border-color: {theme.accent};
 }}
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {{
-    border: 1px solid {theme.accent};
+    border: {FOCUS_BORDER}px solid {theme.accent};
     background: {theme.surface};
 }}
 QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled {{
@@ -618,7 +618,7 @@ QWidget#topToolbar QPushButton:hover, QFrame#topToolbar QPushButton:hover {{
 QToolButton:focus,
 QWidget#toolbar QPushButton:focus, QFrame#toolbar QPushButton:focus,
 QWidget#topToolbar QPushButton:focus, QFrame#topToolbar QPushButton:focus {{
-    border-color: {theme.accent};
+    border: {FOCUS_BORDER}px solid {theme.accent};
 }}
 QToolButton:pressed, QToolButton:checked,
 QWidget#toolbar QPushButton:pressed, QWidget#toolbar QPushButton:checked,
@@ -750,7 +750,7 @@ def collection_stylesheet(theme: Theme, widget_name: str) -> str:
     show-decoration-selected: 1;
 }}
 {widget_name}:focus {{
-    border: 1px solid {theme.accent};
+    border: {FOCUS_BORDER}px solid {theme.accent};
 }}
 {widget_name}:disabled {{
     background: {theme.surface_alt};

@@ -137,6 +137,7 @@ def build_menu_bar(self):
     self._edit_menu.addSeparator()
     self._edit_menu.addAction(command_act("search.current", "尋找 / 取代"))
     self._edit_menu.addAction(command_act("search.library", "搜尋所有文件庫"))
+    self._edit_menu.addAction(command_act("search.global_replace", "跨文件取代"))
     self._edit_menu.aboutToShow.connect(self._update_native_edit_actions)
 
     self._build_format_menu(bar, act)
@@ -146,6 +147,8 @@ def build_menu_bar(self):
     view_menu.addAction(act("切換側邊欄", self._toggle_sidebar))
     view_menu.addAction(self._properties_dock.toggleViewAction())
     view_menu.addAction(command_act("view.graph", "筆記關聯圖"))
+    view_menu.addAction(command_act("view.compare_pane", "比較窗格"))
+    view_menu.addAction(command_act("view.focus_compare", "切換窗格焦點"))
     view_menu.addSeparator()
     view_menu.addAction(command_act("view.zoom_in", "放大"))
     view_menu.addAction(command_act("view.zoom_out", "縮小"))

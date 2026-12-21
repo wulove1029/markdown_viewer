@@ -244,6 +244,32 @@ WINDOW_SHORTCUTS: tuple[ShortcutSpec, ...] = (
         "主視窗",
         "_open_mermaid_workspace",
     ),
+    # Wave 3.3 — split compare pane
+    ShortcutSpec(
+        "view.compare_pane",
+        "檢視與工具",
+        "開啟／關閉比較窗格",
+        ("Ctrl+\\",),
+        "主視窗",
+        "_toggle_compare_pane",
+    ),
+    ShortcutSpec(
+        "view.focus_compare",
+        "檢視與工具",
+        "切換焦點至比較窗格／主文件區",
+        ("F6",),
+        "主視窗",
+        "_focus_toggle_compare_pane",
+    ),
+    # Wave 3.4 — cross-file global replace
+    ShortcutSpec(
+        "search.global_replace",
+        "編輯與搜尋",
+        "跨文件全域取代",
+        ("Ctrl+Shift+H",),
+        "文件庫",
+        "_open_global_replace",
+    ),
 )
 
 

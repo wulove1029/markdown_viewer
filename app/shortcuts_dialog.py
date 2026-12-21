@@ -142,6 +142,13 @@ class ShortcutDialog(QDialog):
         footer.addWidget(close_button)
         root.addLayout(footer)
 
+        from .accessibility import (
+            apply_widget_tab_order,
+            set_accessible_names_shortcuts_dialog,
+        )
+
+        set_accessible_names_shortcuts_dialog(self)
+        apply_widget_tab_order(self._search, close_button)
         self.setStyleSheet(self._stylesheet())
         self._update_count(len(ALL_SHORTCUTS))
         self._search.setFocus()
