@@ -26,6 +26,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QAction,
+    QDesktopServices,
     QDragEnterEvent,
     QDropEvent,
     QGuiApplication,
@@ -54,6 +55,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import (
+    compare_view,
     drafts,
     edit_backend,
     export_actions,
@@ -141,6 +143,11 @@ from .tab_state import TabState
 from .tag_colors import TagColorStore
 from .tag_flow import merged_tag_rows as merged_tag_rows
 from .tag_index import TagIndex
+from .tangram_links import (
+    TANGRAM_BASE_URL_KEY,
+    is_safe_http_url,
+    tangram_url_for_document,
+)
 from .text_loading import ASYNC_TEXT_BYTES, TextLoader
 from .text_positions import py_to_qt_position, qt_to_py_position
 from .theme import (
@@ -159,6 +166,7 @@ from .toolbar_utilities import (
 )
 from .translate_dialog import TranslationDialog
 from .updater import is_newer_version
+from .url_protocol import suggest_heading
 from .version import RELEASE_NOTES, VERSION
 from .wikilink_completion import completion_candidates
 from .worker_relay import WorkerRelay
@@ -724,6 +732,7 @@ class MainWindow(QMainWindow):
         )
 
         self._install_shortcuts()
+        compare_view.install(self)
 
         self._build_menu_bar()
         self._reading_tools = ReadingTools(self, settings)
@@ -731,6 +740,7 @@ class MainWindow(QMainWindow):
         search = getattr(self._panel, "search", None)
         if search is not None:
             search.set_overlays_provider(self._search_buffer_overlays)
+            search_flow.wire_global_replace(self)
         self._pending_source_target = None
         target_signal = getattr(self._renderer, "local_doc_target_clicked", None)
         if hasattr(target_signal, "connect"):
@@ -991,6 +1001,18 @@ class MainWindow(QMainWindow):
     def _show_command_palette(self):
         self._workspace_controls.show_palette()
 
+    def _toggle_compare_pane(self):
+        return compare_view.toggle_compare_pane(self)
+
+    def _close_compare_pane(self):
+        return compare_view.close_compare_pane(self)
+
+    def _open_tab_in_compare(self, path):
+        return compare_view.open_compare_path(self, path)
+
+    def _toggle_compare_focus(self):
+        return compare_view.toggle_compare_focus(self)
+
     def keyPressEvent(self, event):
         """Close search on an otherwise-unhandled Escape key.
 
@@ -1009,14 +1031,6 @@ class MainWindow(QMainWindow):
             )
         ):
             self._close_search()
-            event.accept()
-            return
-        if (
-            event.key() == Qt.Key.Key_Escape
-            and event.modifiers() == Qt.KeyboardModifier.NoModifier
-            and getattr(self, "_compare_pane_open", False)
-        ):
-            self._toggle_compare_pane()
             event.accept()
             return
         super().keyPressEvent(event)
@@ -1301,6 +1315,7 @@ QSplitter::handle:hover {{
             self._update_format_menu_actions()
         if hasattr(self, "_workspace_controls"):
             self._workspace_controls.sync()
+        compare_view.refresh_theme(self)
 
     def _toggle_theme(self):
         session_state.toggle_theme(self)
@@ -1330,42 +1345,8 @@ QSplitter::handle:hover {{
     def _open_global_search(self):
         return search_flow.open_global_search(self)
 
-    # Wave 3.3: split compare pane ----------------------------------------
-
-    def _toggle_compare_pane(self):
-        """Open or close the side-by-side compare pane (Ctrl+\\).
-
-        The pane surface itself lands with the compare-view work. This hook
-        records the widget that had focus so Esc can give it back, and so F6
-        can keep moving through the Qt chrome instead of getting stuck.
-        """
-        from .accessibility import FocusTrap
-
-        if not getattr(self, "_compare_pane_open", False):
-            self._compare_focus_trap = FocusTrap.capture()
-            self._compare_pane_open = True
-            self.statusBar().showMessage(
-                "比較窗格已開啟。F6 切換焦點，Esc 關閉並還原焦點。", 3000
-            )
-            return
-        self._compare_pane_open = False
-        trap = getattr(self, "_compare_focus_trap", None)
-        self._compare_focus_trap = None
-        if trap is not None:
-            trap.release()
-        self.statusBar().showMessage("比較窗格已關閉，焦點已還原。", 3000)
-
-    def _focus_toggle_compare_pane(self):
-        """Move keyboard focus to the next window region (F6)."""
-        from .accessibility import cycle_main_window_focus
-
-        cycle_main_window_focus(self)
-
-    # Wave 3.4: cross-file global replace ----------------------------------
-
     def _open_global_replace(self):
-        """Open the cross-file global search & replace panel (Ctrl+Shift+H)."""
-        return search_flow.open_global_search(self)
+        return search_flow.open_global_replace(self)
 
     def _open_global_search_result(
         self, filepath: str, query: str, line_number: int, *, _snapshot_ready: bool = False
@@ -4632,7 +4613,15 @@ QSplitter::handle:hover {{
             if wanted and norm(title) == wanted and isinstance(anchor, str) and anchor:
                 self._renderer.scroll_to(anchor)
                 return True
-        self.statusBar().showMessage("找不到指定的標題；已開啟原文件。", 5000)
+        titles = [title for _level, title, _anchor in self._panel.toc.entries()]
+        suggestion = suggest_heading(text, titles)
+        if suggestion:
+            self.statusBar().showMessage(
+                f"找不到指定的標題；最接近的是「{suggestion}」。已開啟原文件。",
+                5000,
+            )
+        else:
+            self.statusBar().showMessage("找不到指定的標題；已開啟原文件。", 5000)
         return False
 
     def _on_local_doc_clicked(self, path: str):
@@ -5312,11 +5301,47 @@ QSplitter::handle:hover {{
         self.raise_()
         self.activateWindow()
 
+    def _current_markdown_bytes(self) -> bytes | None:
+        if not self._current_file or not is_markdown(self._current_file):
+            return None
+        if self._edit_mode:
+            return self._editor.document().toPlainText().encode("utf-8")
+        try:
+            return Path(self._current_file).read_bytes()
+        except OSError:
+            return None
+
+    def _tangram_url_for_current(self) -> str | None:
+        raw = self._current_markdown_bytes()
+        if raw is None:
+            return None
+        base = str(QSettings(_ORG, _APP).value(TANGRAM_BASE_URL_KEY, "") or "")
+        try:
+            return tangram_url_for_document(raw, base)
+        except ValueError:
+            return None
+
+    def _copy_tangram_link(self) -> None:
+        url = self._tangram_url_for_current()
+        if not url or not is_safe_http_url(url):
+            self.statusBar().showMessage("目前文件沒有可用的 Tangram 連結。", 5000)
+            return
+        QGuiApplication.clipboard().setText(url)
+        self.statusBar().showMessage("已複製 Tangram 連結。", 4000)
+
+    def _open_in_tangram(self) -> None:
+        url = self._tangram_url_for_current()
+        if not url or not is_safe_http_url(url):
+            self.statusBar().showMessage("目前文件沒有可用的 Tangram 連結。", 5000)
+            return
+        QDesktopServices.openUrl(QUrl(url))
+
     def open_external_path(self, filepath: str, anchor: dict | None = None) -> None:
         """Entry for argv / IPC / URL launches: file, folder, or '' (focus only).
 
         *anchor* is ``{"heading": text}`` or ``{"line": n}`` (files only); it
         scrolls the opened document there through the pending-source-target path.
+        Optional ``mode`` is ``preview`` or ``source``.
         """
         self.bring_to_front()
         if not filepath:
@@ -5326,15 +5351,23 @@ QSplitter::handle:hover {{
             self.open_folder(path)
             return
         fragment = ""
+        mode = None
         if isinstance(anchor, dict):
             if isinstance(anchor.get("heading"), str) and anchor["heading"].strip():
                 fragment = "heading=" + quote(anchor["heading"], safe="")
             elif isinstance(anchor.get("line"), int) and anchor["line"] >= 1:
                 fragment = f"line={anchor['line']}"
+            raw_mode = anchor.get("mode")
+            if raw_mode in ("preview", "source"):
+                mode = raw_mode
         if fragment and path.is_file():
             self._open_document_target(filepath, fragment)
         else:
             self.open_path(filepath)
+        if mode == "source":
+            self._request_view_mode(view_mode.EDIT)
+        elif mode == "preview":
+            self._request_view_mode(view_mode.PREVIEW)
 
     def open_folder(self, folder: Path) -> None:
         """Add *folder* to the document libraries if needed and reveal it."""
@@ -6476,4 +6509,5 @@ QSplitter::handle:hover {{
             tag_flow.cancel_metadata(self)
             self._text_loader.cancel()
             self._renderer.deactivate()
+            compare_view.release(self)
             super().closeEvent(event)

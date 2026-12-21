@@ -39,7 +39,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
 
-from .i18n import SUPPORTED_LOCALES, t
+from .i18n import SUPPORTED_LANGUAGES, catalog_for, t
 
 if TYPE_CHECKING:
     from .theme import Theme
@@ -317,6 +317,21 @@ def cycle_main_window_focus(window: QWidget) -> None:
 # AccessibleName helpers
 # ---------------------------------------------------------------------------
 
+def label(key: str, locale: str | None = None) -> str:
+    """Return a catalog string, optionally for a specific language.
+
+    ``t()`` always uses the active language. Accessibility tests pass
+    ``zh-TW`` and ``en`` explicitly.
+    """
+    if locale is None:
+        return t(key)
+    table = catalog_for(locale)
+    value = table.get(key)
+    if value:
+        return value
+    return catalog_for("zh-TW").get(key, key)
+
+
 def set_accessible_names_main_window(
     window: QWidget, locale: str = "zh-TW"
 ) -> None:
@@ -327,17 +342,17 @@ def set_accessible_names_main_window(
     not exist or is not a QWidget (future-proofing for partial builds in tests
     that use mock objects with ``__getattr__`` catch-alls).
     """
-    _set(window, "_sidebar_btn", t("toolbar.sidebar_collapse", locale))
-    _set(window, "_reload_btn", t("toolbar.reload", locale))
-    _set(window, "_edit_btn", t("toolbar.edit_toggle", locale))
-    _set(window, "_wysiwyg_btn", t("toolbar.wysiwyg_toggle", locale))
-    _set(window, "_export_btn", t("toolbar.export", locale))
-    _set(window, "_reading_mode_combo", t("toolbar.reading_mode", locale))
+    _set(window, "_sidebar_btn", label("a11y.toolbar.sidebar_collapse", locale))
+    _set(window, "_reload_btn", label("a11y.toolbar.reload", locale))
+    _set(window, "_edit_btn", label("a11y.toolbar.edit_toggle", locale))
+    _set(window, "_wysiwyg_btn", label("a11y.toolbar.wysiwyg_toggle", locale))
+    _set(window, "_export_btn", label("a11y.toolbar.export", locale))
+    _set(window, "_reading_mode_combo", label("a11y.toolbar.reading_mode", locale))
 
     # Tab bar.
     tab_bar = getattr(window, "_tab_bar", None)
     if isinstance(tab_bar, QWidget):
-        tab_bar.setAccessibleName(t("tabbar.label", locale))
+        tab_bar.setAccessibleName(label("a11y.tabbar", locale))
 
     # Sidebar file tree.
     panel = getattr(window, "_panel", None)
@@ -346,28 +361,28 @@ def set_accessible_names_main_window(
         if file_browser is not None:
             tree = getattr(file_browser, "_tree", None)
             if isinstance(tree, QWidget):
-                tree.setAccessibleName(t("sidebar.file_tree", locale))
+                tree.setAccessibleName(label("a11y.sidebar.file_tree", locale))
             filter_edit = getattr(file_browser, "_filter", None)
             if isinstance(filter_edit, QWidget):
-                filter_edit.setAccessibleName(t("sidebar.search_filter", locale))
+                filter_edit.setAccessibleName(label("a11y.sidebar.filter", locale))
 
     # Search/replace bar widgets.
-    _set_child(window, "_search_bar", "_ed_find", t("search.find_input", locale))
-    _set_child(window, "_search_bar", "_ed_replace", t("search.replace_input", locale))
+    _set_child(window, "_search_bar", "_ed_find", label("a11y.search.find", locale))
+    _set_child(window, "_search_bar", "_ed_replace", label("a11y.search.replace", locale))
     _set_child(window, "_editor_search_bar", "_ed_find",
-               t("search.find_input", locale))
+               label("a11y.search.find", locale))
     _set_child(window, "_editor_search_bar", "_ed_replace",
-               t("search.replace_input", locale))
+               label("a11y.search.replace", locale))
 
 
 def set_accessible_names_shortcuts_dialog(
     dialog: QWidget, locale: str = "zh-TW"
 ) -> None:
     """Apply accessibleName to shortcuts dialog interactive widgets."""
-    dialog.setAccessibleName(t("shortcuts.dialog", locale))
+    dialog.setAccessibleName(label("a11y.shortcuts.dialog", locale))
     search = getattr(dialog, "_search", None)
-    if search is not None:
-        search.setAccessibleName(t("shortcuts.search_input", locale))
+    if isinstance(search, QWidget):
+        search.setAccessibleName(label("a11y.shortcuts.search", locale))
 
 
 def _set(parent: QWidget, attr: str, name: str) -> None:
@@ -457,16 +472,19 @@ def find_shortcut_conflicts(
 # ---------------------------------------------------------------------------
 
 def missing_i18n_entries() -> list[tuple[str, str]]:
-    """Return (key, locale) pairs missing from the i18n registry.
+    """Return (key, locale) pairs missing from the i18n catalogs.
 
-    An entry is considered missing when its value is absent or empty.
+    An entry is considered missing when its value is absent or empty. Keys
+    present in only one language are reported for the language that lacks them.
     """
-    from .i18n import _STRINGS
+    from .i18n import catalogs
 
+    tables = catalogs()
+    keys = set().union(*(set(table) for table in tables.values()))
     missing: list[tuple[str, str]] = []
-    for key, entry in _STRINGS.items():
-        for locale in SUPPORTED_LOCALES:
-            value = entry.get(locale, "")
-            if not value or not value.strip():
+    for key in sorted(keys):
+        for locale in SUPPORTED_LANGUAGES:
+            value = tables.get(locale, {}).get(key, "")
+            if not str(value).strip():
                 missing.append((key, locale))
     return missing

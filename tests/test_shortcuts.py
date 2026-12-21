@@ -33,6 +33,8 @@ def test_shortcut_registry_ids_handlers_and_window_sequences_are_unique():
 
     assert len(registered) == len(set(registered))
     assert "Ctrl+Shift+M" in registered
+    assert "Ctrl+Shift+H" in registered
+    assert shortcut_by_id("search.replace_library").sequences == ("Ctrl+Shift+H",)
     assert "Ctrl++" in registered
     assert "Ctrl+=" in registered
     assert "Ctrl+K" in registered

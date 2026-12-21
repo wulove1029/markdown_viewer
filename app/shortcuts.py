@@ -205,6 +205,14 @@ WINDOW_SHORTCUTS: tuple[ShortcutSpec, ...] = (
         "_open_global_search",
     ),
     ShortcutSpec(
+        "search.replace_library",
+        "編輯與搜尋",
+        "跨文件取代",
+        ("Ctrl+Shift+H",),
+        "文件庫",
+        "_open_global_replace",
+    ),
+    ShortcutSpec(
         "view.graph",
         "檢視與工具",
         "開啟筆記關聯圖",
@@ -244,31 +252,21 @@ WINDOW_SHORTCUTS: tuple[ShortcutSpec, ...] = (
         "主視窗",
         "_open_mermaid_workspace",
     ),
-    # Wave 3.3 — split compare pane
     ShortcutSpec(
-        "view.compare_pane",
+        "view.compare_toggle",
         "檢視與工具",
-        "開啟／關閉比較窗格",
+        "切換右側對照視窗",
         ("Ctrl+\\",),
         "主視窗",
         "_toggle_compare_pane",
     ),
     ShortcutSpec(
-        "view.focus_compare",
+        "view.compare_focus",
         "檢視與工具",
-        "切換焦點至比較窗格／主文件區",
+        "切換主文件／對照窗格焦點",
         ("F6",),
-        "主視窗",
-        "_focus_toggle_compare_pane",
-    ),
-    # Wave 3.4 — cross-file global replace
-    ShortcutSpec(
-        "search.global_replace",
-        "編輯與搜尋",
-        "跨文件全域取代",
-        ("Ctrl+Shift+H",),
-        "文件庫",
-        "_open_global_replace",
+        "對照視窗開啟時",
+        "_toggle_compare_focus",
     ),
 )
 

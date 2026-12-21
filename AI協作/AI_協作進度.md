@@ -120,16 +120,101 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
-### 2026-12-21 07:20 — Phase 3 Wave 3.5：鍵盤導覽與無障礙〔已實作＋已驗證〕
+### 2026-12-21 07:25 — Phase 3 Wave 3.5：合併 main（i18n／對照／跨文件取代）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- 本分支與 `main` 的 `02bf360`（Wave 3.0–3.4）衝突。保留 main 的 `app/i18n.py`、`scripts/check_i18n.py`、對照窗格與跨文件取代快捷鍵（`view.compare_toggle`、`view.compare_focus`、`search.replace_library`）。無障礙字串以 `a11y.*` 併入既有 catalog。主視窗不再用比較窗格空殼蓋掉 `compare_view`。
+**→ 下一棒**：無，待使用者審閱 PR #18。
+
+### 2026-12-21 06:35 — Phase 3 Wave 3.4：合併 main（唯讀對照窗格）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #17 與 `main` 的 `474aa99`（Phase 3 Wave 3.3 唯讀雙文件對照）衝突：`pyproject.toml` mypy 目標、`AI協作/AI_協作進度.md` 進度紀錄頂部。`app/menu_flow.py`、`app/shortcuts.py`、`app/window.py` 自動合併。
+- 兩邊都保留：mypy 同時列入 `app/compare_view.py` 與 `app/global_replace.py`。編輯選單保留「跨文件取代」與 `Ctrl+Shift+H`；檢視選單保留「切換右側對照視窗」「關閉右側對照視窗」「切換對照窗格焦點」。`app/window.py` 同時保留 `compare_view.install` 與 `search_flow.wire_global_replace`。進度紀錄本合併節在上，其後保留本 PR 的跨文件取代節與 `main` 的對照窗格節。
+- **驗證**（Linux／Python 3.13.18）：`ruff check .` 通過。`mypy --platform win32` → 27 source files, no issues。`python scripts/check_i18n.py` → catalogs OK。`pytest tests/test_global_replace.py tests/test_global_search.py tests/test_compare_view.py tests/test_shortcuts.py tests/test_menu_flow.py tests/test_window_integration.py` → 207 passed。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #17。
+
+### 2026-12-21 06:40 — Phase 3 Wave 3.4：跨文件取代〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `app/compare_view.py` 與並排預覽程式。
+- 新增 `app/global_replace.py`：`plan_replace`（`:464`）先產出可勾選的檔案／符合預覽；`ReplaceJob.step`（`:680`）逐檔執行並可在檔與檔之間取消。開啟中且持有 `QTextDocument` 的分頁只在記憶體以 `QTextCursor` 單次 `beginEditBlock`／`endEditBlock` 取代（`:605`），不寫磁碟；Office 編輯器尚未同步 Markdown 時略過。關閉檔以 `read_text_detailed` 保留編碼與換行，寫入前重查 mtime／size，經 `atomic_write_bytes` 寫回。唯讀、符號連結、UNC、二進位／無法解碼檔預設略過並回報原因。備份與 `manifest.json` 寫入本機資料目錄 `replace-backups/<timestamp>/`，`restore_backup`（`:888`）批次還原磁碟檔。
+- `app/global_search.py:518` 加入可收合取代列、預覽勾選、確認對話框、進度／取消、結果摘要與「還原上次取代」。`app/shortcuts.py:208` 註冊 `Ctrl+Shift+H`（與既有快捷鍵無衝突）。`app/window.py:1326` 僅薄轉呼叫 `search_flow.open_global_replace`；取代後使 `search_index` 失效。
+- 測試：`tests/test_global_replace.py` 覆蓋編碼／換行、開啟分頁單次復原、外部變更、安全略過、正則反向參照、備份還原、中途取消與預覽勾選。
+- 驗證（Linux／Python 3.13.18；Windows CI 為完整驗收）：
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 26 source files。
+  - `python scripts/check_i18n.py` → zh-TW / en 目錄一致。
+  - `pytest tests/test_global_replace.py tests/test_global_search.py tests/test_shortcuts.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_search_flow.py` → 203 passed。另跑 `tests/test_i18n.py tests/test_consumer_search_integration.py tests/test_editor_data_safety.py` → 88 passed。完整 `pytest tests/` 在此 Linux 環境於 `tests/test_agent_watchdog_qt.py` 原生當掉；`test_agent_autostart.py` 的 python.exe 檢查在 `origin/main` 同樣失敗，屬 Windows 專屬案例。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱本 PR。
+
+### 2026-12-21 06:15 — Phase 3 Wave 3.3：合併 main（i18n）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #16 與 `main` 的 `b706a72`（Phase 3 Wave 3.0 i18n）衝突：`pyproject.toml` mypy 目標、`AI協作/AI_協作進度.md` 進度紀錄頂部。`app/menu_flow.py` 自動合併。
+- 兩邊都保留：mypy 同時列入 `app/i18n.py`、`app/tangram_links.py` 與 `app/compare_view.py`。檢視選單保留 i18n 的 `t("menu.view")`，並保留「切換右側對照視窗」「關閉右側對照視窗」「切換對照窗格焦點」。進度紀錄本合併節在上，其後保留本 PR 的對照窗格節與 `main` 的 i18n 節。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #16。
+
+### 2026-12-21 06:20 — Phase 3 Wave 3.3：唯讀雙文件對照〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
 - 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
-- 新增 `app/accessibility.py`（分頁順序、`FocusTrap`、`exec_with_focus_restore`、F6 `cycle_main_window_focus`、WCAG 對比、同範圍快捷鍵衝突）與 `app/i18n.py` `t()`。主視窗只在建構結尾呼叫 `apply_main_window_tab_order`／`set_accessible_names_main_window`（`app/window.py`）。設定、快捷鍵、命令面板、全域搜尋改走同一組薄掛鉤；Esc 關閉命令面板／快捷鍵／設定時還原焦點，全域搜尋與比較窗格 Esc 亦還原。`Ctrl+\\`、`F6`、`Ctrl+Shift+H` 登記在 `app/shortcuts.py`。
-- 淺色 `text_subtle` 調為 `#656c75`（視窗底 `#f4f5f7` 上 ≥ 4.5:1）。輸入框、工具列與清單焦點環改為 `FOCUS_BORDER`（2px）。
-- 新增 `tests/test_accessibility.py`、`scripts/check_i18n.py`、`docs/Phase3_NB000_驗收清單.md`。匯出仍用系統 `QFileDialog`，分頁順序由平台對話框負責。選單補上比較窗格、F6 與跨文件取代，讓快捷鍵登錄與 `QAction.data` 一對一。
-- 驗證（Linux／offscreen）：`ruff check .` 通過。`python scripts/check_i18n.py` → 37 keys × 2 locales、0 violations。`pytest` 上述無障礙／快捷鍵／選單／視窗／搜尋 → 223 passed。`mypy --platform win32` 仍在既有 `app/diagnostics.py:72` `max()` 多載失敗（本波未改該檔）。
-**→ 下一棒**：無，待使用者審閱 PR；NB000 實機清單留待 Windows 裝置勾選。
+- 新增 `app/compare_view.py`：`ComparePane` 為嚴格唯讀對照窗格。啟動只把主工作區包進 `compareSplit`，不建立第二個 `RendererView`／`PdfView`；開啟後才惰性建立，關閉時隱藏並 `release_views()`。右側永不建立可寫 `QTextDocument`、不寫檔、不改 `MainWindow._tab_state`。同檔或已開啟未存分頁讀 `editor_document.toPlainText()`，並以 debounce 聽 `contentsChange`；未存內容顯示「未儲存內容」。關閉檔走 `read_text_detailed`。UNC／不存在／不支援格式只顯示狀態訊息。同步捲動預設關閉。
+- `app/window.py` 只做薄轉呼叫；`app/menu_flow.py` 檢視選單加入「切換右側對照視窗」「關閉右側對照視窗」，分頁內容選單加入「在右側對照開啟」。`Ctrl+\` 無衝突；`F6` 僅在對照窗格開啟時啟用。`app/session_state.py` 可選保存 `compare_split_ratio`。
+- 測試：`tests/test_compare_view.py`；`tests/test_menu_flow.py` 分頁選單標籤補上新動作。
+- 驗證（Linux／Python 3.13.18；Windows CI 為完整驗收）：
+  - `pytest tests/test_compare_view.py tests/test_shortcuts.py tests/test_menu_flow.py tests/test_session_restore.py tests/test_sidebar_width_state.py tests/test_agents_only_view.py` → 54 passed, 1 skipped。
+  - `pytest tests/test_window_integration.py tests/test_session_state_edit_backends.py` → 通過（含於 180 passed）。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 25 source files。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
 
+### 2026-12-21 06:20 — Phase 3 Wave 3.0：合併 main（Tangram 雙向連結）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #15 與 `main` 的 `aa54738`（Phase 3 Wave 3.2 Tangram 雙向連結）衝突：`pyproject.toml` mypy 目標、`AI協作/AI_協作進度.md` 進度紀錄頂部。`app/menu_flow.py` 與 `app/settings_dialog.py` 自動合併。
+- 兩邊都保留：mypy 同時列入 `app/i18n.py` 與 `app/tangram_links.py`。工具選單保留「複製 Tangram 連結」「在 Tangram 中開啟」；偏好設定同時保留 `ui_language` 與 `tangram_base_url`。進度紀錄本合併節在上，其後保留本 PR 的 i18n 節與 `main` 的 Wave 3.2 節。
+- **驗證**（Linux／Python 3.13.18）：`ruff check .` 通過。`mypy --platform win32` → 25 source files, no issues。`python scripts/check_i18n.py` → catalogs OK。`pytest tests/test_i18n.py tests/test_tangram_links.py tests/test_settings_dialog.py tests/test_settings_dialog_theme.py tests/test_menu_flow.py tests/test_window_integration.py` → 249 passed。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #15。
+
+### 2026-12-21 06:10 — Phase 3 Wave 3.0：i18n 基礎（zh-TW / en）〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/i18n.py`：自訂目錄（不用 Qt `.ts/.qm`），API 含 `t`／`get_language`／`set_language`／`resolve_language`／`get_vditor_lang`／`get_web_strings`。`system` 依 Qt/OS locale，`zh*` → `zh-TW`，其餘 → `en`；缺 key 回退 zh-TW 再回傳 key。
+- `app/settings_dialog.py:67-71`、`:204-218`、`:727-729` 新增 `ui_language`（預設 `system`）與外觀頁語言選單（系統預設／繁體中文／English）及重新啟動提示；核心對話框標籤改走 `t()`。`main.py:437-439` 啟動時 `initialize_from_settings()`。
+- `assets/i18n_bridge.js` 由 `app/wysiwyg_view.py:132-143`、`:473-477` 內嵌注入；Vditor `lang` 改 `get_vditor_lang()`，預設仍為 `zh_TW`。`app/menu_flow.py` 頂層選單與匯出標籤改 `t()`。未改 `app/window.py`。
+- `scripts/check_i18n.py` 與 `tests/test_i18n.py` 檢查 key／placeholder 對齊與設定持久化。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整基線）：
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 24 source files。
+  - `python scripts/check_i18n.py` → catalogs OK。
+  - `pytest tests/test_i18n.py tests/test_settings_dialog.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_pdf_export.py tests/test_release_validation.py tests/test_vditor_glue_js.py` → 274 passed, 4 skipped。
+  - 全套 `pytest tests/` 在 Linux 有既有 Windows 路徑／Watchdog 失敗與一次 Qt segfault；與本波 i18n 無關，交 Windows CI 驗收。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱。
+
+### 2026-12-21 05:55 — Phase 3 Wave 3.2：合併 main（menu_flow）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #14 與 `main` 的 `55689cf`（Phase 2A 抽出 `app/menu_flow.py`）衝突：`app/window.py` 選單建構、`pyproject.toml` mypy 目標、`AI協作/AI_協作進度.md` 進度紀錄頂部。
+- 兩邊都保留：`MainWindow._build_menu_bar` 仍轉呼叫 `menu_flow.build_menu_bar`；「複製 Tangram 連結」「在 Tangram 中開啟」改接到 `app/menu_flow.py:172-175` 工具選單。mypy 同時列入 `app/menu_flow.py` 與 `app/tangram_links.py`。進度紀錄本合併節在上，其後保留 Wave 3.2 實作節與 `main` 的 menu_flow 節。
+- **驗證**（Linux／Python 3.13.18）：`pytest tests/test_tangram_links.py tests/test_frontmatter*.py tests/test_settings_dialog.py tests/test_menu_flow.py` → 82 passed。`ruff check .` 通過。`mypy --platform win32` → 24 source files, no issues。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #14。
+
+### 2026-12-21 05:50 — Phase 3 Wave 3.2：Tangram 雙向連結〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/tangram_links.py`：組／解析 Tangram 文章網址（`tangram_url` 優先，否則 `tangram_id` + 設定的基底網址，可加 `#heading`）；只接受 `http`／`https`，拒絕 `javascript:`、`file:`、UNC。以 `PropertiesDocument.update()` 讀寫 `tangram_id`／`tangram_url`，Markdown 本文位元組不變。另提供 `markdownviewer://open?path=&heading=&line=&mode=` 深層連結。
+- `app/url_protocol.py:37-83`：保留既有 path／heading／line 規則與未知查詢參數忽略；新增可選 `mode=preview|source`。`suggest_heading()`（`:95-138`）在標題不完全相符時給最接近建議；`app/window.py:5065-5073` 在找不到標題時顯示該建議。
+- `app/settings_dialog.py:610-625` 行為分頁新增 `tangram_base_url`（預設空白）。`app/window.py:924-926` 工具選單加入「複製 Tangram 連結」「在 Tangram 中開啟」（後者僅在 http／https 通過後呼叫 `QDesktopServices.openUrl`）；命令搜尋會從選單自動收錄。`open_external_path`（`:5788-5819`）套用 `mode`。
+- `pyproject.toml:100` mypy 目標加入 `app/tangram_links.py`。測試：`tests/test_tangram_links.py`。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整基線）：
+  - `pytest tests/test_tangram_links.py tests/test_url_protocol*.py tests/test_frontmatter*.py` → 48 passed（`tests/test_url_protocol*.py` 無對應檔；既有協定測試在 `tests/test_external_entry.py` 與 `tests/test_ipc_protocol_v1.py`）。
+  - `pytest tests/test_settings_dialog.py` 含於後續 75 passed。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 23 source files。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR。
 ### 2026-12-21 05:42 — Phase 2A PR 3：合併 main（可攜式 HTML 匯出）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

@@ -53,10 +53,10 @@ class CommandPalette(QDialog):
         from .accessibility import apply_widget_tab_order
         from .i18n import t
 
-        self.query.setAccessibleName(t("palette.input"))
+        self.query.setAccessibleName(t("a11y.palette.input"))
         self.query.setClearButtonEnabled(True)
         self.results = QListWidget()
-        self.results.setAccessibleName(t("palette.results"))
+        self.results.setAccessibleName(t("a11y.palette.results"))
         apply_widget_tab_order(self.query, self.results)
         self.results.setUniformItemSizes(True)
         self.hint = QLabel("↑↓ 選擇 · Enter 執行 · Esc 返回")

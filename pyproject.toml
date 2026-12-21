@@ -98,7 +98,8 @@ files = [
     "app/worker_relay.py", "app/agent_bundle.py", "app/agent_stop.py",
     "app/export_image_fetch.py", "app/secret_store.py", "app/search_flow.py",
     "app/zoom_flow.py", "app/menu_flow.py", "app/html_portable_export.py",
-    "app/accessibility.py", "app/i18n.py",
+    "app/i18n.py", "app/tangram_links.py", "app/compare_view.py",
+    "app/global_replace.py", "app/accessibility.py",
 ]
 
 [[tool.mypy.overrides]]
@@ -120,6 +121,11 @@ disable_error_code = ["arg-type", "assignment", "attr-defined", "union-attr"]
 [[tool.mypy.overrides]]
 module = "app.menu_flow"
 # Delegated MainWindow helpers use the same dynamic Qt/window attributes.
+disable_error_code = ["arg-type", "assignment", "attr-defined", "union-attr"]
+
+[[tool.mypy.overrides]]
+module = "app.compare_view"
+# Compare pane talks to MainWindow through the same dynamic Qt attributes.
 disable_error_code = ["arg-type", "assignment", "attr-defined", "union-attr"]
 
 # Observe-only coverage baseline. Do not add --cov to pytest.ini addopts:

@@ -34,6 +34,7 @@ from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
+from .i18n import get_language, get_vditor_lang, get_web_strings
 from .text_positions import py_to_qt_position, qt_to_py_position
 from .theme import get_theme
 from .web_security import (
@@ -126,6 +127,20 @@ def _document_base_host(view: "WysiwygView | None") -> str:
     if view is None:
         return ""
     return QUrl(view._document_base_url).host()
+
+
+def _i18n_bootstrap_js(vditor_lang: str) -> str:
+    """Inline the WebEngine i18n helper and the current Python string table."""
+    bridge = (ASSETS_DIR / "i18n_bridge.js").read_text(encoding="utf-8")
+    payload = json.dumps(
+        {
+            "lang": get_language(),
+            "vditorLang": vditor_lang,
+            "strings": get_web_strings(),
+        },
+        ensure_ascii=False,
+    ).replace("<", "\\u003c")
+    return f"{bridge}\nwindow.MarkdownViewerI18n.configure({payload});\n"
 
 
 def _read_resource(path: str) -> str:
@@ -448,16 +463,18 @@ class WysiwygView(QWebEngineView):
         # real guard lives in JS.
         self._loading = False
 
-        self._load_html(self._host_html(lang="zh_TW"))
+        self._load_html(self._host_html(lang=get_vditor_lang()))
 
     # ------------------------------------------------------------------
     def _host_html(self, *, lang: str) -> str:
         template = (ASSETS_DIR / "vditor_host.html").read_text(encoding="utf-8")
         qwebchannel_js = _read_resource(":/qtwebchannel/qwebchannel.js")
         html = template.replace("/*__WYSIWYG_QWEBCHANNEL_JS__*/", qwebchannel_js)
-        html = html.replace(
-            "__WYSIWYG_LANG__", _LANG_MAP.get(lang, "zh_TW")
-        )
+        mapped_lang = _LANG_MAP.get(lang) or get_vditor_lang(lang)
+        html = html.replace("__WYSIWYG_LANG__", mapped_lang)
+        html_lang = "en" if mapped_lang == "en_US" else "zh-Hant"
+        html = html.replace('lang="zh-Hant"', f'lang="{html_lang}"', 1)
+        html = html.replace("/*__WYSIWYG_I18N_JS__*/", _i18n_bootstrap_js(mapped_lang))
         # Only this page's own <script> tags carry the per-load nonce, so no
         # document-supplied script, handler or javascript: URL can run.
         nonce = new_script_nonce()
@@ -515,7 +532,7 @@ class WysiwygView(QWebEngineView):
         self._boot_config_json = None
         self._boot_generation = None
         self._boot_markdown = None
-        self._load_html(self._host_html(lang="zh_TW"))
+        self._load_html(self._host_html(lang=get_vditor_lang()))
 
     def _run_js(self, script: str, callback=None) -> None:
         """runJavaScript on the host page only; never on a foreign page."""

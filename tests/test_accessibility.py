@@ -20,11 +20,12 @@ from app.accessibility import (
     ShortcutConflict,
     audit_theme_contrast,
     find_shortcut_conflicts,
+    label,
     missing_i18n_entries,
     passes_wcag_aa,
     wcag_contrast_ratio,
 )
-from app.i18n import SUPPORTED_LOCALES, t
+from app.i18n import catalogs, t
 from app.shortcuts import ALL_SHORTCUTS, WINDOW_SHORTCUTS
 from app.theme import DARK, LIGHT
 
@@ -184,22 +185,22 @@ class TestShortcutConflicts:
         """Phase 3 Wave 3.3–3.4 shortcuts exist in ALL_SHORTCUTS."""
         from app.shortcuts import shortcut_by_id
 
-        compare = shortcut_by_id("view.compare_pane")
+        compare = shortcut_by_id("view.compare_toggle")
         assert compare.sequences == ("Ctrl+\\",)
 
-        focus = shortcut_by_id("view.focus_compare")
+        focus = shortcut_by_id("view.compare_focus")
         assert focus.sequences == ("F6",)
 
-        replace = shortcut_by_id("search.global_replace")
+        replace = shortcut_by_id("search.replace_library")
         assert replace.sequences == ("Ctrl+Shift+H",)
 
     def test_wave3_handlers_callable_on_mainwindow(self):
-        """Wave 3.3–3.4 handler stubs must be callable on MainWindow."""
+        """Wave 3.3–3.4 handlers must be callable on MainWindow."""
         from app.window import MainWindow
 
         for handler in (
             "_toggle_compare_pane",
-            "_focus_toggle_compare_pane",
+            "_toggle_compare_focus",
             "_open_global_replace",
         ):
             assert callable(getattr(MainWindow, handler)), (
@@ -221,22 +222,19 @@ class TestI18nRegistry:
         )
 
     def test_t_returns_string_for_all_keys_and_locales(self):
-        """t(key, locale) must return a non-empty string for every key/locale."""
-        from app.i18n import all_keys
-
-        for key in all_keys():
-            for locale in SUPPORTED_LOCALES:
-                result = t(key, locale)
+        """Every catalog key has a non-empty string in zh-TW and en."""
+        tables = catalogs()
+        keys = set(tables["zh-TW"]) | set(tables["en"])
+        for key in keys:
+            for locale in ("zh-TW", "en"):
+                result = tables[locale][key]
                 assert isinstance(result, str) and result.strip(), (
-                    f"t({key!r}, {locale!r}) returned empty or non-string: {result!r}"
+                    f"{key!r}[{locale!r}] returned empty or non-string: {result!r}"
                 )
 
-    def test_t_raises_for_unknown_key(self):
-        """t() must raise KeyError for an unregistered key."""
-        import pytest
-
-        with pytest.raises(KeyError):
-            t("this.key.does.not.exist")
+    def test_unknown_key_falls_back_to_the_key(self):
+        """Missing keys stay visible instead of raising during rendering."""
+        assert t("this.key.does.not.exist") == "this.key.does.not.exist"
 
     def test_check_i18n_script_exits_zero(self):
         """scripts/check_i18n.py must exit with code 0 (no violations)."""
@@ -264,49 +262,51 @@ class TestAccessibleNames:
     def test_accessible_names_resolve_for_all_toolbar_keys(self, locale):
         """Every toolbar i18n key must yield a non-empty string."""
         toolbar_keys = [
-            "toolbar.sidebar_collapse",
-            "toolbar.sidebar_expand",
-            "toolbar.reload",
-            "toolbar.edit_toggle",
-            "toolbar.wysiwyg_toggle",
-            "toolbar.export",
-            "toolbar.reading_mode",
+            "a11y.toolbar.sidebar_collapse",
+            "a11y.toolbar.sidebar_expand",
+            "a11y.toolbar.reload",
+            "a11y.toolbar.edit_toggle",
+            "a11y.toolbar.wysiwyg_toggle",
+            "a11y.toolbar.export",
+            "a11y.toolbar.reading_mode",
         ]
         for key in toolbar_keys:
-            value = t(key, locale)
+            value = label(key, locale)
             assert value and value.strip(), (
                 f"Empty accessible name for {key!r} in locale {locale!r}"
             )
 
     @pytest.mark.parametrize("locale", ["zh-TW", "en"])
     def test_accessible_names_resolve_for_tabbar(self, locale):
-        value = t("tabbar.label", locale)
+        value = label("a11y.tabbar", locale)
         assert value and value.strip()
 
     @pytest.mark.parametrize("locale", ["zh-TW", "en"])
     def test_accessible_names_resolve_for_sidebar(self, locale):
-        for key in ("sidebar.file_tree", "sidebar.search_filter"):
-            value = t(key, locale)
+        for key in ("a11y.sidebar.file_tree", "a11y.sidebar.filter"):
+            value = label(key, locale)
             assert value and value.strip()
 
     @pytest.mark.parametrize("locale", ["zh-TW", "en"])
     def test_accessible_names_resolve_for_search_replace(self, locale):
         for key in (
-            "search.find_input",
-            "search.replace_input",
-            "search.prev_button",
-            "search.next_button",
-            "search.close_button",
-            "search.replace_one_button",
-            "search.replace_all_button",
+            "a11y.search.find",
+            "a11y.search.replace",
+            "a11y.global_search.query",
+            "a11y.global_search.results",
         ):
-            value = t(key, locale)
+            value = label(key, locale)
             assert value and value.strip()
 
     @pytest.mark.parametrize("locale", ["zh-TW", "en"])
     def test_accessible_names_resolve_for_compare_pane(self, locale):
-        for key in ("compare.pane", "compare.toggle", "compare.file_picker"):
-            value = t(key, locale)
+        for key in (
+            "a11y.compare.pane",
+            "a11y.compare.selector",
+            "a11y.compare.sync",
+            "a11y.compare.close",
+        ):
+            value = label(key, locale)
             assert value and value.strip()
 
 
@@ -375,7 +375,7 @@ class TestKeyboardPaneSwitching:
         """MainWindow._focus_toggle_compare_pane must be callable."""
         from app.window import MainWindow
 
-        assert callable(getattr(MainWindow, "_focus_toggle_compare_pane", None))
+        assert callable(getattr(MainWindow, "_toggle_compare_focus", None))
 
     def test_window_has_compare_pane_toggle(self):
         """MainWindow._toggle_compare_pane must be callable."""

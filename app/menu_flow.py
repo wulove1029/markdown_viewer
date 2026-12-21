@@ -30,6 +30,7 @@ from . import edit_backend, session_state
 from .attachments import import_attachment_file, markdown_attachment_link
 from .editor_commands import supports_office
 from .format_commands import commands_for
+from .i18n import t
 from .image_paste import import_image_file, markdown_image_link
 from .recent_resources import (
     RecentResource,
@@ -91,7 +92,7 @@ def build_menu_bar(self):
 
     self._build_file_menu(bar, act, command_act)
 
-    self._edit_menu = bar.addMenu("編輯(&E)")
+    self._edit_menu = bar.addMenu(t("menu.edit"))
     self._source_edit_action = command_act(
         "edit.toggle", "原始 Markdown 編輯 / 預覽"
     )
@@ -137,22 +138,29 @@ def build_menu_bar(self):
     self._edit_menu.addSeparator()
     self._edit_menu.addAction(command_act("search.current", "尋找 / 取代"))
     self._edit_menu.addAction(command_act("search.library", "搜尋所有文件庫"))
-    self._edit_menu.addAction(command_act("search.global_replace", "跨文件取代"))
+    self._edit_menu.addAction(command_act("search.replace_library", "跨文件取代"))
     self._edit_menu.aboutToShow.connect(self._update_native_edit_actions)
 
     self._build_format_menu(bar, act)
 
-    view_menu = bar.addMenu("檢視(&V)")
+    view_menu = bar.addMenu(t("menu.view"))
     self._view_menu = view_menu
     view_menu.addAction(act("切換側邊欄", self._toggle_sidebar))
     view_menu.addAction(self._properties_dock.toggleViewAction())
     view_menu.addAction(command_act("view.graph", "筆記關聯圖"))
-    view_menu.addAction(command_act("view.compare_pane", "比較窗格"))
-    view_menu.addAction(command_act("view.focus_compare", "切換窗格焦點"))
     view_menu.addSeparator()
     view_menu.addAction(command_act("view.zoom_in", "放大"))
     view_menu.addAction(command_act("view.zoom_out", "縮小"))
     view_menu.addAction(command_act("view.zoom_reset", "重設縮放"))
+    view_menu.addSeparator()
+    self._compare_toggle_action = command_act(
+        "view.compare_toggle", "切換右側對照視窗"
+    )
+    view_menu.addAction(self._compare_toggle_action)
+    self._compare_close_action = act("關閉右側對照視窗", self._close_compare_pane)
+    self._compare_close_action.setEnabled(False)
+    view_menu.addAction(self._compare_close_action)
+    view_menu.addAction(command_act("view.compare_focus", "切換對照窗格焦點"))
     view_menu.addSeparator()
     view_menu.addAction(command_act("tabs.next", "下一個分頁"))
     view_menu.addAction(command_act("tabs.previous", "上一個分頁"))
@@ -166,24 +174,27 @@ def build_menu_bar(self):
     view_menu.addSeparator()
     self._build_agent_watch_menu(view_menu, act)
 
-    tools_menu = bar.addMenu("工具(&T)")
+    tools_menu = bar.addMenu(t("menu.tools"))
     tools_menu.addAction(
         command_act("tools.mermaid_workspace", "Mermaid 工作區...")
     )
     tools_menu.addAction(act("編輯 Mermaid 圖表...", self._edit_mermaid_diagram))
     tools_menu.addAction(act("插入 Mermaid 圖表...", self._insert_mermaid_diagram))
+    tools_menu.addSeparator()
+    tools_menu.addAction(act("複製 Tangram 連結", self._copy_tangram_link))
+    tools_menu.addAction(act("在 Tangram 中開啟", self._open_in_tangram))
 
-    settings_menu = bar.addMenu("設定(&S)")
-    settings_menu.addAction(act("偏好設定…", self._open_preferences))
+    settings_menu = bar.addMenu(t("menu.settings"))
+    settings_menu.addAction(act(t("menu.settings.preferences"), self._open_preferences))
     settings_menu.addAction(
         act("PDF 註解作者…", self._edit_pdf_annotation_author)
     )
 
-    help_menu = bar.addMenu("說明(&H)")
+    help_menu = bar.addMenu(t("menu.help"))
     help_menu.addAction(act("鍵盤快捷鍵…", self._show_shortcuts))
     from . import diagnostics
     help_menu.addAction(
-        act("匯出效能診斷…", lambda: diagnostics.export_dialog(self))
+        act(t("menu.help.export_diagnostics"), lambda: diagnostics.export_dialog(self))
     )
     self._update_action = act("檢查更新…", self._on_update_button_clicked)
     self._update_action.setEnabled(
@@ -194,7 +205,7 @@ def build_menu_bar(self):
 
 
 def build_file_menu(self, bar, act, command_act):
-    file_menu = bar.addMenu("檔案(&F)")
+    file_menu = bar.addMenu(t("menu.file"))
     file_menu.addAction("未命名草稿", lambda: self._new_draft())
     file_menu.addAction(command_act("file.new", "新增筆記…"))
     file_menu.addAction(command_act("file.open", "開啟…"))
@@ -206,19 +217,19 @@ def build_file_menu(self, bar, act, command_act):
     ))
     file_menu.addAction(act("重新載入", self._reload_current))
     file_menu.addSeparator()
-    file_menu.addAction(command_act("file.export_pdf", "匯出 PDF…"))
-    file_menu.addAction(act("匯出 PPT…", self._export_pptx))
-    file_menu.addAction(act("匯出 Word…", self._export_docx))
-    file_menu.addAction(act("匯出 HTML…", self._export_html))
+    file_menu.addAction(command_act("file.export_pdf", t("menu.file.export_pdf")))
+    file_menu.addAction(act(t("menu.file.export_ppt"), self._export_pptx))
+    file_menu.addAction(act(t("menu.file.export_word"), self._export_docx))
+    file_menu.addAction(act(t("menu.file.export_html"), self._export_html))
     file_menu.addAction(
-        act("匯出為可攜式 HTML（單檔）…", self._export_html_portable)
+        act(t("menu.file.export_html_portable"), self._export_html_portable)
     )
     file_menu.addSeparator()
     file_menu.addAction(act("離開", self.close))
 
 
 def build_format_menu(self, bar, act):
-    self._format_menu = bar.addMenu("格式(&O)")
+    self._format_menu = bar.addMenu(t("menu.format"))
     group_labels = {
         "text": "文字",
         "heading": "標題",
@@ -451,11 +462,11 @@ def show_wysiwyg_export_menu(self) -> None:
     if view is None:
         return
     menu = _menu_cls()(self)
-    menu.addAction("匯出 PDF…", self._export_pdf)
-    menu.addAction("匯出 PowerPoint…", self._export_pptx)
-    menu.addAction("匯出 Word…", self._export_docx)
-    menu.addAction("匯出 HTML…", self._export_html)
-    menu.addAction("匯出為可攜式 HTML（單檔）…", self._export_html_portable)
+    menu.addAction(t("menu.file.export_pdf"), self._export_pdf)
+    menu.addAction(t("menu.export.powerpoint"), self._export_pptx)
+    menu.addAction(t("menu.file.export_word"), self._export_docx)
+    menu.addAction(t("menu.file.export_html"), self._export_html)
+    menu.addAction(t("menu.file.export_html_portable"), self._export_html_portable)
 
     generation = getattr(view, "_generation", None)
     anchor_script = """
@@ -573,13 +584,13 @@ def on_wysiwyg_context_menu(self, x: int, y: int) -> None:
     menu.addAction(paste_plain_act)
 
     menu.addSeparator()
-    export_pdf_act = menu.addAction("匯出 PDF…")
+    export_pdf_act = menu.addAction(t("menu.file.export_pdf"))
     export_pdf_act.triggered.connect(self._export_pdf)
-    export_docx_act = menu.addAction("匯出 Word…")
+    export_docx_act = menu.addAction(t("menu.file.export_word"))
     export_docx_act.triggered.connect(self._export_docx)
-    export_html_act = menu.addAction("匯出 HTML…")
+    export_html_act = menu.addAction(t("menu.file.export_html"))
     export_html_act.triggered.connect(self._export_html)
-    export_portable_act = menu.addAction("匯出為可攜式 HTML（單檔）…")
+    export_portable_act = menu.addAction(t("menu.file.export_html_portable"))
     export_portable_act.triggered.connect(self._export_html_portable)
 
     menu.addSeparator()
@@ -634,6 +645,10 @@ def build_tab_context_menu(self, idx: int):
     )
 
     menu.addSeparator()
+    compare_action = menu.addAction("在右側對照開啟")
+    compare_action.triggered.connect(
+        lambda _checked=False, path=key: self._open_tab_in_compare(path)
+    )
     detach_action = menu.addAction("移至新視窗")
     detach_action.setEnabled(self._can_detach_tab(idx))
     detach_action.triggered.connect(
