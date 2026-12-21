@@ -740,6 +740,7 @@ class MainWindow(QMainWindow):
         search = getattr(self._panel, "search", None)
         if search is not None:
             search.set_overlays_provider(self._search_buffer_overlays)
+            search_flow.wire_global_replace(self)
         self._pending_source_target = None
         target_signal = getattr(self._renderer, "local_doc_target_clicked", None)
         if hasattr(target_signal, "connect"):
@@ -1336,6 +1337,9 @@ QSplitter::handle:hover {{
 
     def _open_global_search(self):
         return search_flow.open_global_search(self)
+
+    def _open_global_replace(self):
+        return search_flow.open_global_replace(self)
 
     def _open_global_search_result(
         self, filepath: str, query: str, line_number: int, *, _snapshot_ready: bool = False

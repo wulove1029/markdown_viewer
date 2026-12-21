@@ -22,13 +22,19 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QAbstractTextDocumentLayout, QColor, QFont, QPalette, QTextDocument
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
+    QPushButton,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -36,8 +42,30 @@ from PySide6.QtWidgets import (
 from . import background_jobs, diagnostics
 from .document_libraries import load_excluded_folders, prune_directory_names
 from .file_types import document_kind
+from .global_replace import (
+    SCOPE_FOLDER,
+    SCOPE_LIBRARY,
+    SCOPE_OPEN_TABS,
+    OpenBuffer,
+    ReplaceFlags,
+    ReplaceJob,
+    ReplacePlan,
+    ReplaceScope,
+    latest_manifest,
+    new_backup_dir,
+    plan_replace,
+    restore_backup,
+    undo_open_documents,
+)
+from .i18n import t
 from .md_converter import read_text_detailed
-from .search_index import SearchCancelled, SearchIndex, default_index, directory_versions
+from .search_index import (
+    SearchCancelled,
+    SearchIndex,
+    default_index,
+    directory_versions,
+    path_key,
+)
 from .theme import LIGHT, Theme, collection_stylesheet
 from .worker_relay import WorkerRelay
 
@@ -46,6 +74,8 @@ _QUERY_ROLE = Qt.ItemDataRole.UserRole.value + 1
 _LINE_ROLE = Qt.ItemDataRole.UserRole.value + 2
 _HEADER_ROLE = Qt.ItemDataRole.UserRole.value + 3
 _SNIPPET_ROLE = Qt.ItemDataRole.UserRole.value + 4
+_FILE_KEY_ROLE = Qt.ItemDataRole.UserRole.value + 10
+_MATCH_INDEX_ROLE = Qt.ItemDataRole.UserRole.value + 11
 
 @dataclass(frozen=True)
 class SearchHit:
@@ -376,6 +406,20 @@ class GlobalSearchView(QWidget):
         self._roots_provider = roots_provider
         self._on_result_selected = on_result_selected
         self._overlays_provider = overlays_provider
+        self._replace_folder_provider: Callable[[], str | Path | None] | None = None
+        self._open_buffers_provider: Callable[[], Iterable[OpenBuffer]] | None = None
+        self._on_replaced: Callable[[str, str], None] | None = None
+        self._replace_plan: ReplacePlan | None = None
+        self._replace_job: ReplaceJob | None = None
+        self._replace_documents: dict[str, QTextDocument] = {}
+        self._replace_request_id = 0
+        self._replace_cancel_event: Event | None = None
+        self._replace_cancel_requested = False
+        self._replace_preview_active = False
+        self._syncing_checks = False
+        self._last_manifest: Path | None = None
+        self._last_document_undos: list[tuple[QTextDocument, str]] = []
+        self._backup_root: Path | None = None
         self._index = default_index
         self._theme = LIGHT
         self._request_id = 0
@@ -392,11 +436,16 @@ class GlobalSearchView(QWidget):
         # the view reports nothing and releases no Qt object on its worker.
         self._progress_relay = WorkerRelay(self, self._on_search_progress)
         self._finished_relay = WorkerRelay(self, self._on_search_finished)
+        self._replace_relay = WorkerRelay(self, self._on_replace_preview_finished)
         self._render_queue = deque()
         self._render_query = ""
         self._render_timer = QTimer(self)
         self._render_timer.setInterval(0)
         self._render_timer.timeout.connect(self._append_pending_rows)
+        self._replace_timer = QTimer(self)
+        self._replace_timer.setSingleShot(True)
+        self._replace_timer.setInterval(0)
+        self._replace_timer.timeout.connect(self._on_replace_tick)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -408,6 +457,7 @@ class GlobalSearchView(QWidget):
         self._input.setClearButtonEnabled(True)
         self._input.installEventFilter(self)
         layout.addWidget(self._input)
+        layout.addWidget(self._build_replace_panel())
 
         self._scope = QLabel("搜尋 .md、.markdown、.txt；不含 PDF")
         self._scope.setProperty("muted", True)
@@ -420,6 +470,7 @@ class GlobalSearchView(QWidget):
         self._list.setUniformItemSizes(True)
         self._list.setAccessibleName("文件庫搜尋結果")
         self._list.itemClicked.connect(self._on_item_clicked)
+        self._list.itemChanged.connect(self._on_replace_item_changed)
         self._list.installEventFilter(self)
         layout.addWidget(self._list, stretch=1)
 
@@ -447,6 +498,29 @@ class GlobalSearchView(QWidget):
         """Provide GUI-thread snapshots of unsaved file-backed text documents."""
         self._overlays_provider = provider
 
+    def set_replace_folder_provider(
+        self, provider: Callable[[], str | Path | None] | None
+    ) -> None:
+        self._replace_folder_provider = provider
+
+    def set_open_buffers_provider(
+        self, provider: Callable[[], Iterable[OpenBuffer]] | None
+    ) -> None:
+        self._open_buffers_provider = provider
+
+    def set_replaced_handler(self, handler: Callable[[str, str], None] | None) -> None:
+        """Notify the window after a file is replaced (``disk`` or ``document``)."""
+        self._on_replaced = handler
+
+    def set_backup_root(self, root: str | Path | None) -> None:
+        self._backup_root = None if root is None else Path(root)
+
+    def show_replace(self) -> None:
+        self._replace_toggle.setChecked(True)
+        self._replace_panel.setVisible(True)
+        self._replace_input.setFocus()
+        self._replace_input.selectAll()
+
     def refresh(self) -> None:
         """Search the current query again after a save or library change."""
         self._debounce.stop()
@@ -466,6 +540,12 @@ class GlobalSearchView(QWidget):
         self._pending_task = None
         if self._cancel_event is not None:
             self._cancel_event.set()
+        self._replace_request_id += 1
+        if self._replace_cancel_event is not None:
+            self._replace_cancel_event.set()
+        self._replace_timer.stop()
+        if self._replace_job is not None:
+            self._replace_job.cancel()
         super().closeEvent(event)
 
     def eventFilter(self, obj, event):
@@ -524,6 +604,10 @@ QWidget#globalSearch QLabel[muted="true"] {{
     color: {theme.text_muted};
     font-size: 12px;
 }}
+QWidget#globalSearch QCheckBox, QWidget#globalSearch QPushButton,
+QWidget#globalSearch QToolButton, QWidget#globalSearch QComboBox {{
+    color: {theme.text};
+}}
 """
         )
         self._list.setStyleSheet(collection_stylesheet(theme, "QListWidget"))
@@ -531,6 +615,10 @@ QWidget#globalSearch QLabel[muted="true"] {{
             self._render_results(self._active_query, self._results, self._report)
 
     def _on_text_changed(self, text: str):
+        if self._replace_job is not None:
+            return
+        self._replace_preview_active = False
+        self._replace_plan = None
         self._request_id += 1
         if self._cancel_event is not None:
             self._cancel_event.set()
@@ -601,6 +689,8 @@ QWidget#globalSearch QLabel[muted="true"] {{
         self._pool.start(task, background_jobs.VISIBLE)
 
     def _on_search_progress(self, request_id, query, batch, scanned):
+        if self._replace_preview_active or self._replace_job is not None:
+            return
         if request_id != self._request_id or query != self._input.text().strip():
             return
         self._active_query = query
@@ -619,6 +709,8 @@ QWidget#globalSearch QLabel[muted="true"] {{
             task = self._pending_task
             self._pending_task = None
             self._launch_task(task)
+        if self._replace_preview_active or self._replace_job is not None:
+            return
         if request_id != self._request_id or query != self._input.text().strip():
             return
         if isinstance(results, SearchReport):
@@ -719,11 +811,462 @@ QWidget#globalSearch QLabel[muted="true"] {{
         self._list.addItem(item)
 
     def _on_item_clicked(self, item: QListWidgetItem):
+        if self._replace_preview_active:
+            return
         path = item.data(_PATH_ROLE)
         query = item.data(_QUERY_ROLE)
         line_number = item.data(_LINE_ROLE)
         if path and query and line_number:
             self._on_result_selected(path, query, int(line_number))
+
+
+    def _build_replace_panel(self) -> QWidget:
+        host = QWidget()
+        host_layout = QVBoxLayout(host)
+        host_layout.setContentsMargins(0, 0, 0, 0)
+        host_layout.setSpacing(4)
+
+        self._replace_toggle = QToolButton()
+        self._replace_toggle.setText(t("replace.toggle"))
+        self._replace_toggle.setCheckable(True)
+        self._replace_toggle.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
+        self._replace_toggle.setArrowType(Qt.ArrowType.RightArrow)
+        self._replace_toggle.toggled.connect(self._on_replace_toggled)
+        host_layout.addWidget(self._replace_toggle)
+
+        self._replace_panel = QWidget()
+        panel = QVBoxLayout(self._replace_panel)
+        panel.setContentsMargins(0, 0, 0, 0)
+        panel.setSpacing(4)
+
+        self._replace_input = QLineEdit()
+        self._replace_input.setPlaceholderText(t("replace.placeholder"))
+        self._replace_input.setAccessibleName(t("replace.placeholder"))
+        self._replace_input.setClearButtonEnabled(True)
+        panel.addWidget(self._replace_input)
+
+        flags = QHBoxLayout()
+        self._replace_case = QCheckBox(t("replace.case"))
+        self._replace_word = QCheckBox(t("replace.whole_word"))
+        self._replace_regex = QCheckBox(t("replace.regex"))
+        for box in (self._replace_case, self._replace_word, self._replace_regex):
+            flags.addWidget(box)
+        flags.addStretch(1)
+        panel.addLayout(flags)
+
+        self._replace_scope = QComboBox()
+        self._replace_scope.addItem(t("replace.scope.library"), SCOPE_LIBRARY)
+        self._replace_scope.addItem(t("replace.scope.folder"), SCOPE_FOLDER)
+        self._replace_scope.addItem(t("replace.scope.tabs"), SCOPE_OPEN_TABS)
+        panel.addWidget(self._replace_scope)
+
+        actions = QHBoxLayout()
+        self._replace_preview_btn = QPushButton(t("replace.preview"))
+        self._replace_execute_btn = QPushButton(t("replace.execute"))
+        self._replace_cancel_btn = QPushButton(t("replace.cancel"))
+        self._replace_restore_btn = QPushButton(t("replace.restore"))
+        self._replace_execute_btn.setEnabled(False)
+        self._replace_cancel_btn.setVisible(False)
+        self._replace_preview_btn.clicked.connect(self._start_replace_preview)
+        self._replace_execute_btn.clicked.connect(self._confirm_replace)
+        self._replace_cancel_btn.clicked.connect(self._cancel_replace)
+        self._replace_restore_btn.clicked.connect(self._restore_last_replace)
+        for button in (
+            self._replace_preview_btn,
+            self._replace_execute_btn,
+            self._replace_cancel_btn,
+            self._replace_restore_btn,
+        ):
+            actions.addWidget(button)
+        panel.addLayout(actions)
+        self._replace_panel.setVisible(False)
+        host_layout.addWidget(self._replace_panel)
+        return host
+
+    def _on_replace_toggled(self, checked: bool) -> None:
+        self._replace_toggle.setArrowType(
+            Qt.ArrowType.DownArrow if checked else Qt.ArrowType.RightArrow
+        )
+        self._replace_panel.setVisible(checked)
+
+    def _replace_flags(self) -> ReplaceFlags:
+        return ReplaceFlags(
+            case_sensitive=self._replace_case.isChecked(),
+            whole_word=self._replace_word.isChecked(),
+            regex=self._replace_regex.isChecked(),
+        )
+
+    def _replace_scope_value(self) -> ReplaceScope:
+        kind = str(self._replace_scope.currentData() or SCOPE_LIBRARY)
+        roots: tuple[Path, ...] = ()
+        folder: Path | None = None
+        if kind == SCOPE_LIBRARY:
+            try:
+                roots = tuple(Path(root) for root in self._roots_provider())
+            except Exception:
+                roots = ()
+        elif kind == SCOPE_FOLDER and self._replace_folder_provider is not None:
+            raw = self._replace_folder_provider()
+            folder = None if raw is None else Path(raw)
+        return ReplaceScope(kind, roots=roots, folder=folder)
+
+    def _snapshot_open_buffers(self) -> tuple[OpenBuffer, ...]:
+        if self._open_buffers_provider is None:
+            self._replace_documents = {}
+            return ()
+        try:
+            raw = list(self._open_buffers_provider())
+        except Exception:
+            self._replace_documents = {}
+            return ()
+        snapshots: list[OpenBuffer] = []
+        documents: dict[str, QTextDocument] = {}
+        for buffer in raw:
+            text = buffer.snapshot_text()
+            snapshots.append(
+                OpenBuffer(
+                    path=buffer.path,
+                    text=text,
+                    wysiwyg_unsynced=buffer.wysiwyg_unsynced,
+                    encoding=buffer.encoding,
+                    newline=buffer.newline,
+                )
+            )
+            if (
+                isinstance(buffer.document, QTextDocument)
+                and not buffer.wysiwyg_unsynced
+            ):
+                documents[path_key(buffer.path)] = buffer.document
+        self._replace_documents = documents
+        return tuple(snapshots)
+
+    def _start_replace_preview(self) -> None:
+        if self._replace_job is not None:
+            return
+        query = self._input.text()
+        if not query.strip():
+            self._status.setText(t("replace.empty_query"))
+            return
+        self._request_id += 1
+        if self._cancel_event is not None:
+            self._cancel_event.set()
+        self._debounce.stop()
+        self._replace_request_id += 1
+        if self._replace_cancel_event is not None:
+            self._replace_cancel_event.set()
+        self._replace_cancel_event = Event()
+        request_id = self._replace_request_id
+        buffers = self._snapshot_open_buffers()
+        scope = self._replace_scope_value()
+        flags = self._replace_flags()
+        replacement = self._replace_input.text()
+        cancel_event = self._replace_cancel_event
+        self._replace_preview_active = True
+        self._replace_execute_btn.setEnabled(False)
+        self._status.setText("正在預覽取代…")
+        task = _ReplacePreviewTask(
+            request_id,
+            query,
+            replacement,
+            flags,
+            scope,
+            buffers,
+            cancel_event,
+            on_finished=self._replace_relay.emit,
+        )
+        self._pool.start(task, background_jobs.VISIBLE)
+
+    def _on_replace_preview_finished(self, request_id: int, plan: ReplacePlan) -> None:
+        if request_id != self._replace_request_id:
+            return
+        if plan.cancelled:
+            return
+        self._replace_plan = plan
+        self._render_replace_plan(plan)
+
+    def _render_replace_plan(self, plan: ReplacePlan) -> None:
+        self._render_timer.stop()
+        self._render_queue.clear()
+        self._replace_preview_active = True
+        self._syncing_checks = True
+        self._list.clear()
+        if plan.error:
+            self._status.setText(plan.error)
+            self._replace_execute_btn.setEnabled(False)
+            self._syncing_checks = False
+            return
+        if not plan.files:
+            message = t("replace.no_matches")
+            if plan.skipped:
+                message += f"；已略過 {len(plan.skipped)} 項"
+            self._status.setText(message)
+            self._status.setToolTip(
+                "\n".join(f"{item.path}：{item.reason}" for item in plan.skipped)
+            )
+            self._replace_execute_btn.setEnabled(False)
+            self._syncing_checks = False
+            return
+        for file_plan in plan.files:
+            key = path_key(file_plan.path)
+            header = QListWidgetItem(
+                f"{file_plan.path.name}（{len(file_plan.matches)} 處）"
+            )
+            header.setData(_FILE_KEY_ROLE, key)
+            header.setData(_MATCH_INDEX_ROLE, -1)
+            header.setFlags(
+                header.flags()
+                | Qt.ItemFlag.ItemIsUserCheckable
+                | Qt.ItemFlag.ItemIsEnabled
+            )
+            header.setCheckState(Qt.CheckState.Checked)
+            header.setToolTip(str(file_plan.path))
+            header.setSizeHint(QSize(0, 42))
+            self._list.addItem(header)
+            for match in file_plan.matches:
+                item = QListWidgetItem(
+                    f"{match.line_number}: {match.context} → {match.replacement_line}"
+                )
+                item.setData(_FILE_KEY_ROLE, key)
+                item.setData(_MATCH_INDEX_ROLE, match.index)
+                item.setFlags(
+                    item.flags()
+                    | Qt.ItemFlag.ItemIsUserCheckable
+                    | Qt.ItemFlag.ItemIsEnabled
+                )
+                item.setCheckState(Qt.CheckState.Checked)
+                item.setToolTip(str(file_plan.path))
+                item.setSizeHint(QSize(0, 42))
+                self._list.addItem(item)
+        self._syncing_checks = False
+        skipped = f"；已略過 {len(plan.skipped)} 項" if plan.skipped else ""
+        self._status.setText(
+            f"預覽：{plan.file_count} 個檔案、{plan.match_count} 處" + skipped
+        )
+        self._status.setToolTip(
+            "\n".join(f"{item.path}：{item.reason}" for item in plan.skipped)
+        )
+        self._replace_execute_btn.setEnabled(True)
+
+    def _on_replace_item_changed(self, item: QListWidgetItem) -> None:
+        if self._syncing_checks or not self._replace_preview_active:
+            return
+        key = item.data(_FILE_KEY_ROLE)
+        match_index = item.data(_MATCH_INDEX_ROLE)
+        if key is None or match_index is None:
+            return
+        self._syncing_checks = True
+        if int(match_index) < 0:
+            state = item.checkState()
+            if state != Qt.CheckState.PartiallyChecked:
+                for row in range(self._list.count()):
+                    other = self._list.item(row)
+                    other_index = other.data(_MATCH_INDEX_ROLE)
+                    if (
+                        other.data(_FILE_KEY_ROLE) == key
+                        and other_index is not None
+                        and int(other_index) >= 0
+                    ):
+                        other.setCheckState(state)
+        else:
+            states = []
+            header = None
+            for row in range(self._list.count()):
+                other = self._list.item(row)
+                if other.data(_FILE_KEY_ROLE) != key:
+                    continue
+                other_index = other.data(_MATCH_INDEX_ROLE)
+                if other_index is None:
+                    continue
+                if int(other_index) < 0:
+                    header = other
+                else:
+                    states.append(other.checkState())
+            if header is not None and states:
+                if all(state == Qt.CheckState.Checked for state in states):
+                    header.setCheckState(Qt.CheckState.Checked)
+                elif all(state == Qt.CheckState.Unchecked for state in states):
+                    header.setCheckState(Qt.CheckState.Unchecked)
+                else:
+                    header.setCheckState(Qt.CheckState.PartiallyChecked)
+        self._syncing_checks = False
+
+    def _replace_selection(self) -> dict[str, set[int]]:
+        selected: dict[str, set[int]] = {}
+        for row in range(self._list.count()):
+            item = self._list.item(row)
+            key = item.data(_FILE_KEY_ROLE)
+            match_index = item.data(_MATCH_INDEX_ROLE)
+            if key is None or match_index is None or int(match_index) < 0:
+                continue
+            if item.checkState() == Qt.CheckState.Checked:
+                selected.setdefault(str(key), set()).add(int(match_index))
+        return selected
+
+    def _confirm_replace(self) -> None:
+        plan = self._replace_plan
+        if plan is None or self._replace_job is not None:
+            return
+        selection = self._replace_selection()
+        file_count = sum(1 for indexes in selection.values() if indexes)
+        match_count = sum(len(indexes) for indexes in selection.values())
+        if file_count == 0 or match_count == 0:
+            self._status.setText(t("replace.no_matches"))
+            return
+        backup_dir = new_backup_dir(self._backup_root)
+        body = t("replace.confirm.body", files=file_count, matches=match_count)
+        body += "\n" + t("replace.confirm.backup", path=str(backup_dir))
+        body += "\n" + t("replace.confirm.memory")
+        answer = QMessageBox.question(
+            self,
+            t("replace.confirm.title"),
+            body,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._replace_job = ReplaceJob(
+            plan,
+            selection=selection,
+            documents=self._replace_documents,
+            backup_dir=backup_dir,
+            index=self._index,
+        )
+        self._replace_cancel_requested = False
+        self._replace_preview_btn.setEnabled(False)
+        self._replace_execute_btn.setEnabled(False)
+        self._replace_cancel_btn.setVisible(True)
+        self._status.setText(
+            t("replace.progress", done=0, total=self._replace_job.total)
+        )
+        self._replace_timer.start()
+
+    def _cancel_replace(self) -> None:
+        self._replace_cancel_requested = True
+
+    def _on_replace_tick(self) -> None:
+        job = self._replace_job
+        if job is None:
+            return
+        if self._replace_cancel_requested:
+            job.cancel()
+        more = job.step()
+        self._status.setText(t("replace.progress", done=job.done, total=job.total))
+        if more:
+            self._replace_timer.start()
+            return
+        self._finish_replace(job.report())
+
+    def _finish_replace(self, report) -> None:
+        self._replace_timer.stop()
+        self._replace_job = None
+        self._replace_preview_btn.setEnabled(True)
+        self._replace_cancel_btn.setVisible(False)
+        self._replace_execute_btn.setEnabled(False)
+        self._replace_plan = None
+        self._replace_preview_active = False
+        if report.manifest_path is not None:
+            self._last_manifest = report.manifest_path
+        self._last_document_undos = [
+            (document, text)
+            for document, text in report.document_undos
+            if isinstance(document, QTextDocument)
+        ]
+        if self._on_replaced is not None:
+            for item in report.modified:
+                self._on_replaced(str(item.path), item.mode)
+        lines = [
+            t(
+                "replace.summary.body",
+                files=len(report.modified),
+                matches=report.replacement_count,
+                skipped=len(report.skipped),
+                errors=len(report.errors),
+            )
+        ]
+        if report.cancelled:
+            lines.append(t("replace.summary.cancelled"))
+        if report.backup_dir is not None:
+            lines.append(t("replace.summary.backup", path=str(report.backup_dir)))
+        details = [
+            f"{item.path}：{item.reason}"
+            for item in (*report.skipped, *report.errors)
+        ]
+        if details:
+            lines.append("\n".join(details[:12]))
+        QMessageBox.information(self, t("replace.summary.title"), "\n".join(lines))
+        self._status.setText(lines[0])
+        if self._input.text().strip():
+            self.refresh()
+
+    def _restore_last_replace(self) -> None:
+        if self._replace_job is not None:
+            return
+        manifest = self._last_manifest or latest_manifest(self._backup_root)
+        if manifest is None and not self._last_document_undos:
+            self._status.setText(t("replace.no_backup"))
+            return
+        restored_count = 0
+        if manifest is not None:
+            report = restore_backup(manifest, index=self._index)
+            restored_count = len(report.restored)
+            if self._on_replaced is not None:
+                for path in report.restored:
+                    self._on_replaced(str(path), "disk")
+        undone, _skipped = undo_open_documents(self._last_document_undos)
+        restored_count += undone
+        self._last_document_undos = []
+        self._status.setText(t("replace.restored", count=restored_count))
+        if self._input.text().strip():
+            self.refresh()
+
+
+class _ReplacePreviewTask(QRunnable):
+    """Plan a replace preview off the GUI thread from immutable snapshots."""
+
+    def __init__(
+        self,
+        request_id: int,
+        query: str,
+        replacement: str,
+        flags: ReplaceFlags,
+        scope: ReplaceScope,
+        buffers: tuple[OpenBuffer, ...],
+        cancel_event: Event,
+        *,
+        on_finished: Callable[[int, ReplacePlan], None],
+    ):
+        super().__init__()
+        self.request_id = request_id
+        self.query = query
+        self.replacement = replacement
+        self.flags = flags
+        self.scope = scope
+        self.buffers = buffers
+        self.cancel_event = cancel_event
+        self.on_finished = on_finished
+
+    @Slot()
+    def run(self):
+        try:
+            plan = plan_replace(
+                self.query,
+                self.replacement,
+                self.flags,
+                self.scope,
+                self.buffers,
+                should_cancel=self.cancel_event.is_set,
+            )
+        except Exception as exc:
+            plan = ReplacePlan(
+                query=self.query,
+                replacement=self.replacement,
+                flags=self.flags,
+                scope=self.scope.kind,
+                error=str(exc),
+            )
+        self.on_finished(self.request_id, plan)
 
 
 def _highlighted_snippet(line: str, query: str, theme: Theme) -> str:

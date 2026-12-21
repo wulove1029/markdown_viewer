@@ -120,6 +120,28 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 06:35 — Phase 3 Wave 3.4：合併 main（唯讀對照窗格）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #17 與 `main` 的 `474aa99`（Phase 3 Wave 3.3 唯讀雙文件對照）衝突：`pyproject.toml` mypy 目標、`AI協作/AI_協作進度.md` 進度紀錄頂部。`app/menu_flow.py`、`app/shortcuts.py`、`app/window.py` 自動合併。
+- 兩邊都保留：mypy 同時列入 `app/compare_view.py` 與 `app/global_replace.py`。編輯選單保留「跨文件取代」與 `Ctrl+Shift+H`；檢視選單保留「切換右側對照視窗」「關閉右側對照視窗」「切換對照窗格焦點」。`app/window.py` 同時保留 `compare_view.install` 與 `search_flow.wire_global_replace`。進度紀錄本合併節在上，其後保留本 PR 的跨文件取代節與 `main` 的對照窗格節。
+- **驗證**（Linux／Python 3.13.18）：`ruff check .` 通過。`mypy --platform win32` → 27 source files, no issues。`python scripts/check_i18n.py` → catalogs OK。`pytest tests/test_global_replace.py tests/test_global_search.py tests/test_compare_view.py tests/test_shortcuts.py tests/test_menu_flow.py tests/test_window_integration.py` → 207 passed。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #17。
+
+### 2026-12-21 06:40 — Phase 3 Wave 3.4：跨文件取代〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `app/compare_view.py` 與並排預覽程式。
+- 新增 `app/global_replace.py`：`plan_replace`（`:464`）先產出可勾選的檔案／符合預覽；`ReplaceJob.step`（`:680`）逐檔執行並可在檔與檔之間取消。開啟中且持有 `QTextDocument` 的分頁只在記憶體以 `QTextCursor` 單次 `beginEditBlock`／`endEditBlock` 取代（`:605`），不寫磁碟；Office 編輯器尚未同步 Markdown 時略過。關閉檔以 `read_text_detailed` 保留編碼與換行，寫入前重查 mtime／size，經 `atomic_write_bytes` 寫回。唯讀、符號連結、UNC、二進位／無法解碼檔預設略過並回報原因。備份與 `manifest.json` 寫入本機資料目錄 `replace-backups/<timestamp>/`，`restore_backup`（`:888`）批次還原磁碟檔。
+- `app/global_search.py:518` 加入可收合取代列、預覽勾選、確認對話框、進度／取消、結果摘要與「還原上次取代」。`app/shortcuts.py:208` 註冊 `Ctrl+Shift+H`（與既有快捷鍵無衝突）。`app/window.py:1326` 僅薄轉呼叫 `search_flow.open_global_replace`；取代後使 `search_index` 失效。
+- 測試：`tests/test_global_replace.py` 覆蓋編碼／換行、開啟分頁單次復原、外部變更、安全略過、正則反向參照、備份還原、中途取消與預覽勾選。
+- 驗證（Linux／Python 3.13.18；Windows CI 為完整驗收）：
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 26 source files。
+  - `python scripts/check_i18n.py` → zh-TW / en 目錄一致。
+  - `pytest tests/test_global_replace.py tests/test_global_search.py tests/test_shortcuts.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_search_flow.py` → 203 passed。另跑 `tests/test_i18n.py tests/test_consumer_search_integration.py tests/test_editor_data_safety.py` → 88 passed。完整 `pytest tests/` 在此 Linux 環境於 `tests/test_agent_watchdog_qt.py` 原生當掉；`test_agent_autostart.py` 的 python.exe 檢查在 `origin/main` 同樣失敗，屬 Windows 專屬案例。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱本 PR。
+
 ### 2026-12-21 06:15 — Phase 3 Wave 3.3：合併 main（i18n）〔已同步〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

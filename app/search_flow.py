@@ -203,6 +203,88 @@ def open_global_search(self):
     self._panel.show_search()
 
 
+def open_global_replace(self):
+    open_global_search(self)
+    search = getattr(self._panel, "search", None)
+    if search is not None and hasattr(search, "show_replace"):
+        search.show_replace()
+
+
+def wire_global_replace(self):
+    search = getattr(self._panel, "search", None)
+    if search is None or not hasattr(search, "set_open_buffers_provider"):
+        return
+    search.set_replace_folder_provider(lambda: _replace_folder(self))
+    search.set_open_buffers_provider(lambda: _replace_open_buffers(self))
+    search.set_replaced_handler(
+        lambda path, mode: _on_global_replaced(self, path, mode)
+    )
+
+
+def _replace_folder(self):
+    browser = getattr(self._panel, "file_browser", None)
+    selected = browser.selected_directory() if browser is not None else None
+    if selected is not None:
+        return selected
+    current = self._current_file
+    if current is not None:
+        return Path(current).parent
+    return None
+
+
+def _replace_open_buffers(self):
+    from .global_replace import OpenBuffer
+
+    buffers = []
+    active = self._active_path
+    live_wysiwyg = bool(
+        active
+        and self._edit_mode
+        and self._active_edit_backend == edit_backend.WYSIWYG_BACKEND
+    )
+    for path, state in self._tab_state.items():
+        if document_kind(path) not in {"markdown", "text"}:
+            continue
+        document = state.get("editor_document")
+        if path == active and live_wysiwyg:
+            buffers.append(OpenBuffer(Path(path), wysiwyg_unsynced=True))
+            continue
+        if isinstance(document, QTextDocument):
+            buffers.append(
+                OpenBuffer(
+                    Path(path),
+                    document=document,
+                    encoding=str(state.get("editing_encoding") or "utf-8"),
+                    newline=str(state.get("editing_newline") or "\n"),
+                )
+            )
+        else:
+            buffers.append(OpenBuffer(Path(path)))
+    return buffers
+
+
+def _on_global_replaced(self, path: str, mode: str):
+    target = str(Path(path))
+    if mode == "disk":
+        signature = self._file_signature(Path(path))
+        state = self._tab_state.get(target)
+        if isinstance(state, dict) and not isinstance(
+            state.get("editor_document"), QTextDocument
+        ):
+            state["source_signature"] = signature
+        if self._active_path == target:
+            self._loaded_signature = signature
+            self._rearm_watch()
+            if not self._edit_mode and self._current_kind == "markdown":
+                self._reload_preview()
+    elif mode == "document" and self._active_path == target:
+        self._update_dirty_ui()
+        self._update_preview()
+    refresher = getattr(self, "_refresh_tab_labels", None)
+    if callable(refresher):
+        refresher()
+
+
 def open_global_search_result(
     self, filepath: str, query: str, line_number: int, *, _snapshot_ready: bool = False
 ):
