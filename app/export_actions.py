@@ -283,6 +283,70 @@ def export_html(window):
     window.wysiwyg_view.get_html(_on_html)
 
 
+def export_html_portable(window, *, embed_remote_images: bool = False):
+    """Export a freshly rendered Markdown snapshot as one portable HTML file.
+
+    WYSIWYG callers must snapshot Markdown first. This path never writes
+    Vditor ``getHTML()`` output, so the portable file stays independent of
+    the live Office DOM.
+    """
+    if (
+        not window.current_file
+        or not is_markdown(window.current_file)
+        or _export_blocked(window)
+    ):
+        return
+    text = _export_source_text(window)
+    if text is None:
+        QMessageBox.warning(window, "匯出可攜式 HTML", "無法讀取檔案內容。")
+        return
+    default = str(window.current_file.with_name(window.current_file.stem + "-portable.html"))
+    path, _ = QFileDialog.getSaveFileName(
+        window, "匯出為可攜式 HTML（單檔）", default, "HTML 檔案 (*.html)"
+    )
+    if not path:
+        return
+
+    window.exporting = True
+    try:
+        from .html_portable_export import (
+            PortableExportCancelled,
+            export_markdown_to_portable_html,
+        )
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            report = export_markdown_to_portable_html(
+                text,
+                path,
+                base_dir=window.current_file.parent,
+                title=window.current_file.stem,
+                embed_remote_images=embed_remote_images,
+            )
+        finally:
+            QApplication.restoreOverrideCursor()
+    except PortableExportCancelled:
+        QMessageBox.warning(window, "匯出可攜式 HTML", "匯出已取消。")
+        return
+    except Exception as exc:
+        QMessageBox.warning(window, "匯出可攜式 HTML", f"匯出失敗：{exc}")
+        return
+    finally:
+        window.exporting = False
+    window.statusBar().showMessage(
+        f"已匯出可攜式 HTML 至 {Path(path).name}", 5000
+    )
+    notes = report.as_warnings()
+    if notes:
+        preview = "\n".join(notes[:12])
+        extra = "" if len(notes) <= 12 else f"\n…另有 {len(notes) - 12} 項"
+        QMessageBox.information(
+            window, "匯出可攜式 HTML",
+            f"匯出完成，但有下列項目需要留意：\n{preview}{extra}",
+        )
+    show_export_complete(window, path)
+
+
 def _start_source_snapshot_export(window, path: str, setup: dict | None) -> None:
     """Own an isolated renderer so delayed split previews cannot leak into exports."""
     text = _export_source_text(window)

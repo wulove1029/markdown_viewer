@@ -1,9 +1,11 @@
 """Headless command-line export (F1b).
 
-``MarkdownViewer.exe --export <docx|pptx|pdf|html> <in.md> <out>`` converts one
-Markdown file without opening any window and never talks to a running Viewer
-instance. main.py dispatches here before any Qt import and before the
-single-instance IPC gate.
+``MarkdownViewer.exe --export <docx|pptx|pdf|html|html-portable> <in.md> <out>``
+converts one Markdown file without opening any window and never talks to a
+running Viewer instance. ``html-portable`` writes a self-contained single HTML
+file; ``--embed-remote-images`` opts into fetching remote ``http(s)`` images.
+main.py dispatches here before any Qt import and before the single-instance IPC
+gate.
 
 Exit codes: 0 ok, 2 usage error, 3 bad input/output path, 4 export failed or
 timed out. The packaged build is console=False, so stdout/stderr may be None;
@@ -28,7 +30,7 @@ EXIT_USAGE = 2
 EXIT_INPUT = 3
 EXIT_FAILED = 4
 
-FORMATS = ("docx", "pptx", "pdf", "html")
+FORMATS = ("docx", "pptx", "pdf", "html", "html-portable")
 JOB_TIMEOUT_S = 120
 SCHEMA = 1
 
@@ -42,6 +44,7 @@ _EXIT_CODES = {
 }
 
 _OPTS_WITH_VALUE = ("--log", "--result-json")
+_OPTS_FLAGS = ("--embed-remote-images",)
 
 
 class CliError(Exception):
@@ -156,6 +159,14 @@ def parse_args(argv: list[str], positionals: int) -> tuple[list[str], dict[str, 
         arg = argv[i]
         if arg.startswith("--"):
             name, eq, inline = arg.partition("=")
+            if name in _OPTS_FLAGS:
+                if name in opts:
+                    raise CliError(EXIT_USAGE, f"duplicate option: {name}", opts)
+                if eq:
+                    raise CliError(EXIT_USAGE, f"option {name} takes no value", opts)
+                opts[name] = "1"
+                i += 1
+                continue
             if name not in _OPTS_WITH_VALUE:
                 raise CliError(EXIT_USAGE, f"unknown option: {name}", opts)
             if name in opts:
@@ -420,7 +431,13 @@ def _run_office(
 
 
 def export_one(
-    fmt: str, src: Path, dst: Path, log: _Log, warnings: list[str]
+    fmt: str,
+    src: Path,
+    dst: Path,
+    log: _Log,
+    warnings: list[str],
+    *,
+    embed_remote_images: bool = False,
 ) -> None:
     """Export *src* to *dst* (temp file + atomic rename). Raises CliError(4)."""
     from app.md_converter import read_text
@@ -434,7 +451,19 @@ def export_one(
             raise CliError(EXIT_FAILED, "could not decode input file")
         text = read[0]
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if fmt in ("docx", "pptx"):
+        if fmt == "html-portable":
+            from .html_portable_export import export_markdown_to_portable_html
+
+            report = export_markdown_to_portable_html(
+                text,
+                tmp,
+                base_dir=src.parent,
+                title=src.stem,
+                embed_remote_images=embed_remote_images,
+            )
+            for message in report.as_warnings():
+                _warn(warnings, log, message)
+        elif fmt in ("docx", "pptx"):
             _run_office(fmt, text, src, tmp, warnings, log)
         else:
             ok = _run_snapshot(text, src, tmp, fmt == "pdf", JOB_TIMEOUT_S)
@@ -502,7 +531,7 @@ def _job_result(
 
 def _watchdog_seconds(fmt: str) -> float:
     # PDF/HTML enforce JOB_TIMEOUT_S in their own event loop first.
-    return JOB_TIMEOUT_S + (15 if fmt in ("pdf", "html") else 0)
+    return JOB_TIMEOUT_S + (15 if fmt in ("pdf", "html", "html-portable") else 0)
 
 
 def _fail_hard(code: int, payload: dict[str, Any], result_path: str | None, log: _Log) -> None:
@@ -523,6 +552,13 @@ def _run_single(argv: list[str]) -> int:
     try:
         pos, opts = parse_args(argv, 3)
         fmt, src_s, dst_s = pos[0].lower(), pos[1], pos[2]
+        embed_remote_images = "--embed-remote-images" in opts
+        if embed_remote_images and fmt != "html-portable":
+            raise CliError(
+                EXIT_USAGE,
+                "--embed-remote-images is only valid with --export html-portable",
+                opts,
+            )
         log = _Log(opts.get("--log"))
         src, dst = validate_job(fmt, src_s, dst_s)
         src_s, dst_s = str(src), str(dst)
@@ -538,7 +574,10 @@ def _run_single(argv: list[str]) -> int:
         )
         dog.arm()
         try:
-            export_one(fmt, src, dst, log, warnings)
+            export_one(
+                fmt, src, dst, log, warnings,
+                embed_remote_images=embed_remote_images,
+            )
         finally:
             dog.disarm()
     except CliError as exc:
@@ -567,6 +606,12 @@ def _run_batch(argv: list[str]) -> int:
     error: str | None = None
     try:
         pos, opts = parse_args(argv, 1)
+        if "--embed-remote-images" in opts:
+            raise CliError(
+                EXIT_USAGE,
+                "--embed-remote-images is only valid with --export html-portable",
+                opts,
+            )
         log = _Log(opts.get("--log"))
         manifest_path = Path(pos[0])
         if not manifest_path.is_file():

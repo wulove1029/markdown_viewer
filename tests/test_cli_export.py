@@ -449,7 +449,7 @@ def test_capabilities(tmp_path):
     assert result.returncode == 0
     data = _read_json(rj)
     assert data["schema"] == 1 and data["version"] == VERSION
-    assert data["formats"] == ["docx", "pptx", "pdf", "html"]
+    assert data["formats"] == ["docx", "pptx", "pdf", "html", "html-portable"]
     assert data["batch"] is True
     assert set(data["exitCodes"]) == {"0", "2", "3", "4"}
     assert json.loads(result.stdout) == data

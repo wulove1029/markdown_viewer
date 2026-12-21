@@ -207,6 +207,9 @@ def build_file_menu(self, bar, act, command_act):
     file_menu.addAction(act("匯出 PPT…", self._export_pptx))
     file_menu.addAction(act("匯出 Word…", self._export_docx))
     file_menu.addAction(act("匯出 HTML…", self._export_html))
+    file_menu.addAction(
+        act("匯出為可攜式 HTML（單檔）…", self._export_html_portable)
+    )
     file_menu.addSeparator()
     file_menu.addAction(act("離開", self.close))
 
@@ -449,6 +452,7 @@ def show_wysiwyg_export_menu(self) -> None:
     menu.addAction("匯出 PowerPoint…", self._export_pptx)
     menu.addAction("匯出 Word…", self._export_docx)
     menu.addAction("匯出 HTML…", self._export_html)
+    menu.addAction("匯出為可攜式 HTML（單檔）…", self._export_html_portable)
 
     generation = getattr(view, "_generation", None)
     anchor_script = """
@@ -572,6 +576,8 @@ def on_wysiwyg_context_menu(self, x: int, y: int) -> None:
     export_docx_act.triggered.connect(self._export_docx)
     export_html_act = menu.addAction("匯出 HTML…")
     export_html_act.triggered.connect(self._export_html)
+    export_portable_act = menu.addAction("匯出為可攜式 HTML（單檔）…")
+    export_portable_act.triggered.connect(self._export_html_portable)
 
     menu.addSeparator()
     insert_image_act = menu.addAction("插入圖片…")

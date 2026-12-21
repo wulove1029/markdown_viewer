@@ -6104,6 +6104,20 @@ QSplitter::handle:hover {{
             self._editor.commit_input_composition()
         export_actions.export_html(self)
 
+    def _export_html_portable(self):
+        if self._active_edit_backend != edit_backend.WYSIWYG_BACKEND:
+            self._editor.commit_input_composition()
+        if (
+            self._edit_mode
+            and self._active_edit_backend == edit_backend.WYSIWYG_BACKEND
+        ):
+            self._request_live_wysiwyg_snapshot(
+                lambda: export_actions.export_html_portable(self),
+                purpose="匯出可攜式 HTML",
+            )
+            return
+        export_actions.export_html_portable(self)
+
     def _export_single_page(self, dims):
         export_actions.export_single_page(self, dims)
 

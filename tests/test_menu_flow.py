@@ -100,6 +100,7 @@ def test_menu_construction_wires_actions_and_command_ids(make_window):
     assert any(text.startswith("匯出 PDF") for text in file_texts)
     assert any(text.startswith("匯出 Word") for text in file_texts)
     assert any(text.startswith("匯出 HTML") for text in file_texts)
+    assert any("可攜式 HTML" in text for text in file_texts)
     assert window._theme_action.text() == "切換為深色模式"
     assert window._view_menu is not None
     assert window._update_action.text() == "檢查更新…"
@@ -236,12 +237,13 @@ def test_tab_context_menu_and_export_actions_keep_window_callbacks(
     export_labels = [
         action.text().split("\t")[0]
         for action in window.findChildren(QAction)
-        if action.text().startswith("匯出 ")
+        if action.text().startswith("匯出")
     ]
     assert "匯出 PDF…" in export_labels
     assert "匯出 PPT…" in export_labels
     assert "匯出 Word…" in export_labels
     assert "匯出 HTML…" in export_labels
+    assert "匯出為可攜式 HTML（單檔）…" in export_labels
 
 
 def test_format_context_refresh_checks_menu_actions_and_leaves_buffer(

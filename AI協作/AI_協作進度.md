@@ -120,6 +120,13 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-21 05:42 — Phase 2A PR 3：合併 main（可攜式 HTML 匯出）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #13 與 `main` 的 `e9a9d48`（Phase 3 Wave 3.1 可攜式單檔 HTML 匯出）衝突：`app/window.py` 檔案／WYSIWYG 匯出選單、`pyproject.toml` mypy 目標、`AI協作/AI_協作進度.md` 進度紀錄頂部。
+- 兩邊都保留：`MainWindow` 仍以薄轉呼叫進入 `app/menu_flow.py`；可攜式 HTML 選單項改接到 `menu_flow` 的檔案選單、Office 匯出選單與內容選單。mypy 同時列入 `app/menu_flow.py` 與 `app/html_portable_export.py`。進度紀錄本 PR 的合併節在上，其後保留本 PR 的 menu_flow 節與 `main` 的 Wave 3.1 節。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #13。
+
 ### 2026-12-21 05:40 — Phase 2A PR 3：抽出 app/menu_flow.py〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
@@ -132,6 +139,28 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
   - `ruff check .` → All checks passed。
   - `mypy --platform win32` → Success: no issues found in 22 source files。
 **→ 下一棒**：無，待使用者審閱本 PR。
+
+### 2026-12-21 05:26 — Phase 3 Wave 3.1：合併 main（zoom_flow）〔已同步〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- PR #12 與 `main` 的 `b1d1a52`（Phase 2A 抽出 `app/zoom_flow.py`）衝突：`pyproject.toml` mypy 目標與 `AI協作/AI_協作進度.md` 進度紀錄頂部。
+- 兩邊都保留：mypy 同時列入 `app/zoom_flow.py` 與 `app/html_portable_export.py`；進度紀錄本 PR 的 Wave 3.1 節在上，`main` 的 zoom_flow 合併節在下。`app/window.py` 自動合併後仍保留可攜式 HTML 選單與 WYSIWYG snapshot 入口。
+- **驗證**（Linux／Python 3.13.18）：`pytest tests/test_html_portable_export.py tests/test_export*.py tests/test_cli_export.py tests/test_zoom_flow.py` → 116 passed, 2 skipped, 1 failed（既有 Linux 大小寫路徑案 `test_output_equals_input_exit_3`）。`ruff check .` 通過。`mypy --platform win32` → 22 source files, no issues。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱 PR #12。
+
+### 2026-12-21 05:40 — Phase 3 Wave 3.1：可攜式單檔 HTML 匯出〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。
+- 新增 `app/html_portable_export.py`：以 `html.parser` 改寫已渲染 HTML，去掉 `<base>`／`file://`／本機絕對路徑，保留 `PREVIEW_CSP`。圖片只經 `app/export_image_fetch.py` 的 `load_image_bytes`／`is_blocked_local_image_src`／`RemoteImageBudget`。
+- Mermaid／KaTeX 僅在文件實際用到時內嵌；KaTeX 只嵌入 `.woff2` data URI。遠端 `http(s)` 圖預設不下載；UNC／`file:`／裝置路徑改佔位並記入報告。單圖 5 MiB 以上以 `QImage` 縮到長邊 2000，總嵌入上限 25 MiB，輸出超過 50 MiB 只警告。寫檔走 temp + `os.replace`，取消會刪暫存檔。
+- 入口：`app/export_actions.py:286` 新增 `export_html_portable`（不呼叫 Vditor `getHTML()`）；`app/window.py:951` 檔案選單與 WYSIWYG 匯出選單加入「匯出為可攜式 HTML（單檔）…」，WYSIWYG 先做 Markdown snapshot 再重渲染（`app/window.py:6579`）；`app/cli_export.py:33` 新增 `--export html-portable` 與 `--embed-remote-images`。舊 HTML 匯出維持插入 `<base>`。
+- 測試：`tests/test_html_portable_export.py`。`pyproject.toml` mypy 目標加入新模組。
+- **驗證**（Linux／Python 3.13.18；Windows CI 為完整基線）：
+  - `pytest tests/test_html_portable_export.py tests/test_export_completion.py tests/test_export_image_fetch.py tests/test_cli_export.py` → 110 passed, 2 skipped, 1 failed。失敗為既有 `tests/test_cli_export.py:425` `test_output_equals_input_exit_3`：Linux 大小寫路徑不是同一檔，在 `origin/main` 同樣失敗；Windows CI 才是該案的平台。
+  - `ruff check .` → All checks passed。
+  - `mypy --platform win32` → Success: no issues found in 21 source files。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱。
 
 ### 2026-12-21 05:15 — Phase 2A PR 2：合併 main（PDF 暖切換）〔已同步〕
 **作者**：Grok（Cloud Agent）
