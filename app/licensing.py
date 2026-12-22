@@ -40,6 +40,7 @@ from .version import VERSION
 log = logging.getLogger(__name__)
 
 DEFAULT_API_BASE = "https://api.lemonsqueezy.com"
+ALLOWED_API_HOSTS = frozenset({"api.lemonsqueezy.com"})
 ACTIVATE_PATH = "/v1/licenses/activate"
 VALIDATE_PATH = "/v1/licenses/validate"
 DEACTIVATE_PATH = "/v1/licenses/deactivate"
@@ -48,12 +49,21 @@ REVALIDATION_INTERVAL_DAYS = 30
 CACHE_SCHEMA = 1
 CACHE_PREFIX_DPAPI = "mdvlic:dpapi:v1:"
 CACHE_PREFIX_LOCAL = "mdvlic:local:v1:"
+# Build/runtime product binding.  ``None`` keeps development-mode behavior.
+EXPECTED_STORE_ID: int | None = None
+EXPECTED_PRODUCT_ID: int | None = None
+CLOCK_ROLLBACK_REVALIDATE_SECONDS = 300
+CLOCK_ROLLBACK_REJECT_SECONDS = 24 * 3600
+MAX_LICENSE_FILE_BYTES = 64 * 1024
 _CACHE_FILENAME = "license.cache"
 _SECRET_FILENAME = "license.hmac"
+_FALLBACK_FILENAME = "license.wrap"
 _USER_AGENT = "MarkdownViewer-Licensing"
 _MAX_RESPONSE_BYTES = 256 * 1024
 _LOCAL_NONCE_LEN = 16
 _LOCAL_MAC_LEN = 32
+_FALLBACK_KEY_LEN = 32
+_UNSET = object()
 
 # Server messages that mean the cached license is no longer valid.
 _REVOCATION_MARKERS = (
@@ -193,8 +203,20 @@ def _as_str(value: object) -> str | None:
     return text or None
 
 
-def require_https_url(url: str) -> str:
-    """Return *url* if it is an absolute HTTPS URL; otherwise raise LicenseError."""
+def _normalize_hosts(
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None,
+) -> frozenset[str]:
+    if allowed_hosts is None:
+        return ALLOWED_API_HOSTS
+    return frozenset(host.strip().lower() for host in allowed_hosts if str(host).strip())
+
+
+def require_https_url(
+    url: str,
+    *,
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = None,
+) -> str:
+    """Return *url* if it is HTTPS on an allowlisted host; otherwise raise."""
     raw = (url or "").strip()
     parts = urllib.parse.urlsplit(raw)
     if parts.scheme.lower() != "https":
@@ -203,10 +225,33 @@ def require_https_url(url: str) -> str:
         raise LicenseError("insecure_url", "License API URL is missing a host")
     if parts.username or parts.password:
         raise LicenseError("insecure_url", "License API URL must not include credentials")
+    host = parts.hostname.lower()
+    if host not in _normalize_hosts(allowed_hosts):
+        raise LicenseError("untrusted_host", "License API host is not allowlisted")
+    if parts.port not in (None, 443):
+        raise LicenseError("untrusted_host", "License API URL must use the default HTTPS port")
     return raw.rstrip("/")
 
 
+def _redirect_handler(
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = None,
+) -> urllib.request.HTTPRedirectHandler:
+    hosts = _normalize_hosts(allowed_hosts)
+
+    class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+            try:
+                require_https_url(newurl, allowed_hosts=hosts)
+            except LicenseError as exc:
+                raise urllib.error.URLError(exc.message) from exc
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    return _HttpsOnlyRedirectHandler()
+
+
 class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Default redirect guard: HTTPS plus the Lemon Squeezy host allowlist."""
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
         try:
             require_https_url(newurl)
@@ -215,9 +260,15 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def default_http_post(url: str, fields: Mapping[str, str], timeout: float) -> HttpResponse:
+def default_http_post(
+    url: str,
+    fields: Mapping[str, str],
+    timeout: float,
+    *,
+    allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = None,
+) -> HttpResponse:
     """POST form fields over verified TLS.  Never disables certificate checks."""
-    require_https_url(url)
+    require_https_url(url, allowed_hosts=allowed_hosts)
     payload = urllib.parse.urlencode(dict(fields)).encode("utf-8")
     request = urllib.request.Request(
         url,
@@ -231,7 +282,7 @@ def default_http_post(url: str, fields: Mapping[str, str], timeout: float) -> Ht
     )
     context = ssl.create_default_context()
     https_handler = urllib.request.HTTPSHandler(context=context)
-    opener = urllib.request.build_opener(https_handler, _HttpsOnlyRedirectHandler)
+    opener = urllib.request.build_opener(https_handler, _redirect_handler(allowed_hosts))
     try:
         with opener.open(request, timeout=timeout) as response:
             body = response.read(_MAX_RESPONSE_BYTES + 1)
@@ -321,6 +372,46 @@ def _extract_mapping(value: object) -> dict[str, Any]:
     return dict(value) if isinstance(value, dict) else {}
 
 
+def _atomic_write_bytes(path: Path, data: bytes, *, mode: int = 0o600) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(path.name + ".tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    fd = os.open(tmp_path, flags, mode)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    try:
+        os.chmod(tmp_path, mode)
+    except OSError:
+        pass
+    os.replace(tmp_path, path)
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+
+
+def _atomic_write_text(path: Path, text: str, *, mode: int = 0o600) -> None:
+    _atomic_write_bytes(path, text.encode("utf-8"), mode=mode)
+
+
+def _read_capped_bytes(path: Path, *, max_bytes: int = MAX_LICENSE_FILE_BYTES) -> bytes:
+    size = path.stat().st_size
+    if size > max_bytes:
+        raise ValueError("license file exceeds size cap")
+    with path.open("rb") as handle:
+        data = handle.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError("license file exceeds size cap")
+    return data
+
+
+def _read_capped_text(path: Path, *, max_bytes: int = MAX_LICENSE_FILE_BYTES) -> str:
+    return _read_capped_bytes(path, max_bytes=max_bytes).decode("utf-8")
+
+
 class LicenseCache:
     """Encrypted, HMAC-authenticated license cache on disk."""
 
@@ -332,6 +423,7 @@ class LicenseCache:
         protect: ProtectFn | None = None,
         unprotect: UnprotectFn | None = None,
         use_windows_dpapi: bool | None = None,
+        fallback_key_path: Path | None = None,
     ) -> None:
         directory = default_cache_dir()
         self.cache_path = (
@@ -341,6 +433,11 @@ class LicenseCache:
             Path(secret_path)
             if secret_path is not None
             else self.cache_path.with_name(_SECRET_FILENAME)
+        )
+        self.fallback_key_path = (
+            Path(fallback_key_path)
+            if fallback_key_path is not None
+            else self.cache_path.with_name(_FALLBACK_FILENAME)
         )
         self._protect = protect
         self._unprotect = unprotect
@@ -357,21 +454,17 @@ class LicenseCache:
         blob = _canonical_json(envelope)
         encoded = self._encode_blob(blob)
         with self._lock:
-            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path = self.cache_path.with_suffix(self.cache_path.suffix + ".tmp")
-            tmp_path.write_text(encoded, encoding="utf-8")
-            os.replace(tmp_path, self.cache_path)
-            try:
-                os.chmod(self.cache_path, 0o600)
-            except OSError:
-                pass
+            _atomic_write_text(self.cache_path, encoded)
 
     def load(self) -> dict[str, Any] | None:
         with self._lock:
             if not self.cache_path.is_file():
                 return None
             try:
-                stored = self.cache_path.read_text(encoding="utf-8").strip()
+                stored = _read_capped_text(self.cache_path).strip()
+            except ValueError:
+                log.warning("Rejected an oversized license cache")
+                return None
             except OSError:
                 log.warning("Failed to read the local license cache")
                 return None
@@ -403,7 +496,7 @@ class LicenseCache:
 
     def clear(self) -> None:
         with self._lock:
-            tmp_path = self.cache_path.with_suffix(self.cache_path.suffix + ".tmp")
+            tmp_path = self.cache_path.with_name(self.cache_path.name + ".tmp")
             for path in (self.cache_path, tmp_path):
                 try:
                     path.unlink(missing_ok=True)
@@ -412,8 +505,8 @@ class LicenseCache:
 
     def raw_text(self) -> str:
         try:
-            return self.cache_path.read_text(encoding="utf-8")
-        except OSError:
+            return _read_capped_text(self.cache_path)
+        except (OSError, ValueError, UnicodeDecodeError):
             return ""
 
     def _mac_for(self, payload: Mapping[str, Any]) -> str:
@@ -425,18 +518,13 @@ class LicenseCache:
         with self._lock:
             if self.secret_path.is_file():
                 try:
-                    stored = self.secret_path.read_text(encoding="utf-8").strip()
+                    stored = _read_capped_text(self.secret_path).strip()
                     return self._decode_blob(stored)
                 except (OSError, ValueError, UnicodeDecodeError):
                     log.warning("License cache device secret was unreadable; rotating it")
             secret = os.urandom(32)
             encoded = self._encode_blob(secret)
-            self.secret_path.parent.mkdir(parents=True, exist_ok=True)
-            self.secret_path.write_text(encoded, encoding="utf-8")
-            try:
-                os.chmod(self.secret_path, 0o600)
-            except OSError:
-                pass
+            _atomic_write_text(self.secret_path, encoded)
             return secret
 
     def _encode_blob(self, data: bytes) -> str:
@@ -463,8 +551,16 @@ class LicenseCache:
         raise ValueError("unrecognized license cache encoding")
 
     def _fallback_key(self) -> bytes:
-        material = f"{self.cache_path.resolve()}|{sys.platform}|markdown-viewer-license".encode()
-        return hashlib.sha256(material).digest()
+        """Return a random local wrap key persisted with 0600 permissions."""
+        with self._lock:
+            if self.fallback_key_path.is_file():
+                data = _read_capped_bytes(self.fallback_key_path)
+                if len(data) == _FALLBACK_KEY_LEN:
+                    return data
+                log.warning("Local license wrap key was invalid; rotating it")
+            secret = os.urandom(_FALLBACK_KEY_LEN)
+            _atomic_write_bytes(self.fallback_key_path, secret, mode=0o600)
+            return secret
 
 
 class LicenseManager:
@@ -480,6 +576,9 @@ class LicenseManager:
         timeout: float = REQUEST_TIMEOUT_SECONDS,
         clock: Callable[[], datetime] | None = None,
         instance_name: str | None = None,
+        expected_store_id: int | None | object = _UNSET,
+        expected_product_id: int | None | object = _UNSET,
+        allowed_hosts: frozenset[str] | set[str] | tuple[str, ...] | None = None,
     ) -> None:
         self.api_base = api_base
         self.cache = cache if cache is not None else LicenseCache(cache_path=cache_path)
@@ -487,6 +586,18 @@ class LicenseManager:
         self.timeout = timeout
         self._clock = clock or _utc_now
         self._default_instance_name = instance_name
+        self.expected_store_id = (
+            EXPECTED_STORE_ID if expected_store_id is _UNSET else expected_store_id
+        )
+        self.expected_product_id = (
+            EXPECTED_PRODUCT_ID if expected_product_id is _UNSET else expected_product_id
+        )
+        self.allowed_hosts = _normalize_hosts(allowed_hosts)
+        if self.expected_store_id is None and self.expected_product_id is None:
+            log.info(
+                "License store/product binding is unset; accepting any Lemon Squeezy "
+                "store and product until EXPECTED_STORE_ID / EXPECTED_PRODUCT_ID are set"
+            )
 
     def __repr__(self) -> str:
         snapshot = self.load_cached_license()
@@ -527,6 +638,17 @@ class LicenseManager:
                 "malformed_response",
                 "License activation response was missing required fields",
                 masked_key=mask_license_key(key),
+            )
+        mismatch = self._product_binding_error(record)
+        if mismatch is not None:
+            return LicenseResult(
+                ok=False,
+                status="inactive",
+                error_code="product_mismatch",
+                error_message=mismatch,
+                masked_key=mask_license_key(key),
+                store_id=_as_int(record.get("store_id")),
+                product_id=_as_int(record.get("product_id")),
             )
         try:
             self.cache.save(record)
@@ -631,6 +753,18 @@ class LicenseManager:
                 "License validation response was missing required fields",
                 masked_key=mask_license_key(key),
             )
+        mismatch = self._product_binding_error(record)
+        if mismatch is not None:
+            self.cache.clear()
+            return LicenseResult(
+                ok=False,
+                status="inactive",
+                error_code="product_mismatch",
+                error_message=mismatch,
+                masked_key=mask_license_key(key),
+                store_id=_as_int(record.get("store_id")),
+                product_id=_as_int(record.get("product_id")),
+            )
         try:
             self.cache.save(record)
         except OSError:
@@ -707,12 +841,17 @@ class LicenseManager:
                     from_cache=True,
                 )
             return LicenseResult(ok=False, status="unlicensed", from_cache=True)
-        if not self._record_is_active(record):
+        self._touch_last_seen(record)
+        inactive = self._inactive_reason(record)
+        if inactive is not None:
             return LicenseResult(
                 ok=False,
                 status=_as_str(record.get("status")) or "invalid",
-                error_code="inactive",
+                error_code=inactive[0],
+                error_message=inactive[1],
                 masked_key=_as_str(record.get("masked_key")) or "",
+                store_id=_as_int(record.get("store_id")),
+                product_id=_as_int(record.get("product_id")),
                 from_cache=True,
             )
         return self._result_from_record(record, ok=True, from_cache=True)
@@ -726,14 +865,17 @@ class LicenseManager:
         interval_days: int = REVALIDATION_INTERVAL_DAYS,
     ) -> bool:
         record = self.cache.load()
-        if record is None or not self._record_is_active(record):
+        if record is None:
+            return False
+        current = self._aware(now or self._clock())
+        if self._rollback_seconds(record, current) > CLOCK_ROLLBACK_REVALIDATE_SECONDS:
+            return True
+        self._touch_last_seen(record, now=current)
+        if not self._record_is_active(record, now=current):
             return False
         validated = _parse_datetime(record.get("validated_at"))
         if validated is None:
             return True
-        current = now or self._clock()
-        if current.tzinfo is None:
-            current = current.replace(tzinfo=timezone.utc)
         return current - validated >= timedelta(days=max(0, int(interval_days)))
 
     def revalidate_if_needed(
@@ -798,9 +940,9 @@ class LicenseManager:
         self, path: str, fields: Mapping[str, str], license_key: str
     ) -> tuple[int, dict[str, Any]] | LicenseResult:
         try:
-            base = require_https_url(self.api_base)
+            base = require_https_url(self.api_base, allowed_hosts=self.allowed_hosts)
             url = f"{base}{path}"
-            require_https_url(url)
+            require_https_url(url, allowed_hosts=self.allowed_hosts)
         except LicenseError as exc:
             return self._error(exc.code, exc.message, masked_key=mask_license_key(license_key))
         try:
@@ -888,14 +1030,88 @@ class LicenseManager:
             "variant_id": _as_int(meta.get("variant_id")),
             "variant_name": variant_name,
             "order_id": _as_int(meta.get("order_id")),
+            "last_seen_at": _isoformat(self._clock()),
         }
 
-    def _record_is_active(self, record: Mapping[str, Any]) -> bool:
-        status = (_as_str(record.get("status")) or "").lower()
+    def _aware(self, moment: datetime) -> datetime:
+        if moment.tzinfo is None:
+            return moment.replace(tzinfo=timezone.utc)
+        return moment.astimezone(timezone.utc)
+
+    def _product_binding_error(self, record: Mapping[str, Any]) -> str | None:
+        store_id = _as_int(record.get("store_id"))
+        product_id = _as_int(record.get("product_id"))
+        if self.expected_store_id is not None:
+            if store_id is None:
+                return "License response is missing store_id"
+            if store_id != self.expected_store_id:
+                return "License store_id does not match this product"
+        if self.expected_product_id is not None:
+            if product_id is None:
+                return "License response is missing product_id"
+            if product_id != self.expected_product_id:
+                return "License product_id does not match this product"
+        return None
+
+    def _last_seen(self, record: Mapping[str, Any]) -> datetime | None:
+        return _parse_datetime(record.get("last_seen_at")) or _parse_datetime(
+            record.get("validated_at")
+        )
+
+    def _rollback_seconds(self, record: Mapping[str, Any], now: datetime) -> float:
+        last_seen = self._last_seen(record)
+        if last_seen is None:
+            return 0.0
+        return max(0.0, (last_seen - now).total_seconds())
+
+    def _effective_now(self, record: Mapping[str, Any], now: datetime) -> datetime:
+        last_seen = self._last_seen(record)
+        if last_seen is None:
+            return now
+        return max(now, last_seen)
+
+    def _touch_last_seen(
+        self, record: dict[str, Any], now: datetime | None = None
+    ) -> None:
+        current = self._aware(now or self._clock())
+        last_seen = self._last_seen(record)
+        if last_seen is not None and current <= last_seen:
+            return
+        record["last_seen_at"] = _isoformat(current)
+        try:
+            self.cache.save(record)
+        except OSError:
+            log.warning("Failed to refresh license cache last_seen_at")
+
+    def _inactive_reason(
+        self, record: Mapping[str, Any], now: datetime | None = None
+    ) -> tuple[str, str] | None:
+        current = self._aware(now or self._clock())
+        mismatch = self._product_binding_error(record)
+        if mismatch is not None:
+            return "product_mismatch", mismatch
+        rollback = self._rollback_seconds(record, current)
         expires = _parse_datetime(record.get("expires_at"))
-        if expires is not None and expires <= self._clock():
-            return False
-        return status == "active" and bool(record.get("instance_id"))
+        last_seen = self._last_seen(record)
+        if expires is not None and last_seen is not None and expires <= last_seen:
+            if rollback > CLOCK_ROLLBACK_REVALIDATE_SECONDS or expires <= current:
+                return "expired", "Cached license expired relative to last_seen_at"
+        if rollback > CLOCK_ROLLBACK_REJECT_SECONDS:
+            return (
+                "clock_rollback",
+                "System clock rolled back beyond the allowed grace period",
+            )
+        if expires is not None and expires <= self._effective_now(record, current):
+            return "expired", "Cached license has expired"
+        status = (_as_str(record.get("status")) or "").lower()
+        if status != "active" or not record.get("instance_id"):
+            return "inactive", "Cached license is not active"
+        return None
+
+    def _record_is_active(
+        self, record: Mapping[str, Any], now: datetime | None = None
+    ) -> bool:
+        return self._inactive_reason(record, now=now) is None
 
     def _result_from_record(
         self,

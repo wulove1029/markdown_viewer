@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
+import os
+import stat
+import sys
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -31,6 +35,7 @@ from app.licensing import (
     LicenseCache,
     LicenseError,
     LicenseManager,
+    _HttpsOnlyRedirectHandler,
     default_http_post,
     mask_license_key,
     require_https_url,
@@ -350,10 +355,10 @@ def test_deactivate_transient_error_preserves_cache(
 
 def test_needs_revalidation_interval(manager: LicenseManager, transport: FakeTransport):
     _activate_ok(manager, transport)
-    assert manager.needs_revalidation(now=FIXED_NOW + timedelta(days=29)) is False
-    assert manager.needs_revalidation(now=FIXED_NOW + timedelta(days=30)) is True
     skipped = manager.revalidate_if_needed(now=FIXED_NOW + timedelta(days=10), online=True)
     assert skipped is None
+    assert manager.needs_revalidation(now=FIXED_NOW + timedelta(days=29)) is False
+    assert manager.needs_revalidation(now=FIXED_NOW + timedelta(days=30)) is True
     offline = manager.revalidate_if_needed(now=FIXED_NOW + timedelta(days=40), online=False)
     assert offline is None
 
@@ -592,3 +597,282 @@ def test_qsettings_are_not_used_for_the_raw_key(
     ini_path = tmp_path / "settings.ini"
     text = ini_path.read_text(encoding="utf-8") if ini_path.exists() else ""
     assert RAW_KEY not in text
+
+
+def _bound_manager(
+    cache: LicenseCache,
+    transport: FakeTransport,
+    *,
+    store_id: int | None = 1,
+    product_id: int | None = 4,
+    clock=None,
+) -> LicenseManager:
+    return LicenseManager(
+        cache=cache,
+        http_post=transport,
+        clock=clock or (lambda: FIXED_NOW),
+        instance_name=INSTANCE_NAME,
+        expected_store_id=store_id,
+        expected_product_id=product_id,
+    )
+
+
+def test_activate_rejects_store_or_product_mismatch(
+    cache: LicenseCache, transport: FakeTransport
+):
+    manager = _bound_manager(cache, transport, store_id=99, product_id=4)
+    transport.set_json(ACTIVATE_PATH, _activate_payload())
+    result = manager.activate(RAW_KEY, instance_name=INSTANCE_NAME)
+    assert result.ok is False
+    assert result.error_code == "product_mismatch"
+    assert cache.load() is None
+
+    manager = _bound_manager(cache, transport, store_id=1, product_id=77)
+    result = manager.activate(RAW_KEY, instance_name=INSTANCE_NAME)
+    assert result.ok is False
+    assert result.error_code == "product_mismatch"
+    assert cache.load() is None
+
+
+def test_activate_rejects_missing_store_or_product_id(
+    cache: LicenseCache, transport: FakeTransport
+):
+    manager = _bound_manager(cache, transport)
+    payload = _activate_payload()
+    payload["meta"].pop("store_id")
+    transport.set_json(ACTIVATE_PATH, payload)
+    result = manager.activate(RAW_KEY)
+    assert result.ok is False
+    assert result.error_code == "product_mismatch"
+    assert cache.load() is None
+
+
+def test_validate_rejects_product_mismatch_and_clears_cache(
+    cache: LicenseCache, transport: FakeTransport
+):
+    unbound = LicenseManager(
+        cache=cache,
+        http_post=transport,
+        clock=lambda: FIXED_NOW,
+        instance_name=INSTANCE_NAME,
+    )
+    _activate_ok(unbound, transport)
+    manager = _bound_manager(cache, transport, store_id=1, product_id=4)
+    payload = _validate_payload()
+    payload["meta"]["product_id"] = 123
+    transport.set_json(VALIDATE_PATH, payload)
+    result = manager.validate()
+    assert result.ok is False
+    assert result.error_code == "product_mismatch"
+    assert cache.load() is None
+
+
+def test_cached_record_with_wrong_product_is_inactive(
+    cache: LicenseCache, transport: FakeTransport
+):
+    unbound = LicenseManager(
+        cache=cache,
+        http_post=transport,
+        clock=lambda: FIXED_NOW,
+        instance_name=INSTANCE_NAME,
+    )
+    _activate_ok(unbound, transport)
+    bound = _bound_manager(cache, transport, store_id=8, product_id=4)
+    snapshot = bound.load_cached_license()
+    assert snapshot.ok is False
+    assert snapshot.error_code == "product_mismatch"
+    assert bound.has_valid_pro_license() is False
+    assert bound._record_is_active(cache.load() or {}) is False
+
+
+def test_matching_store_and_product_ids_are_accepted(
+    cache: LicenseCache, transport: FakeTransport
+):
+    manager = _bound_manager(cache, transport)
+    _activate_ok(manager, transport)
+    assert manager.has_valid_pro_license() is True
+    transport.set_json(VALIDATE_PATH, _validate_payload())
+    result = manager.validate()
+    assert result.ok is True
+    assert result.store_id == 1
+    assert result.product_id == 4
+
+
+def test_clock_rollback_over_five_minutes_requires_revalidation(
+    cache: LicenseCache, transport: FakeTransport
+):
+    current = {"now": FIXED_NOW}
+    manager = LicenseManager(
+        cache=cache,
+        http_post=transport,
+        clock=lambda: current["now"],
+        instance_name=INSTANCE_NAME,
+    )
+    _activate_ok(manager, transport)
+    current["now"] = FIXED_NOW + timedelta(minutes=10)
+    assert manager.load_cached_license().ok is True
+    current["now"] = FIXED_NOW + timedelta(minutes=4)
+    assert manager.needs_revalidation() is True
+    assert manager.has_valid_pro_license() is True
+
+
+def test_severe_clock_rollback_rejects_active_status(
+    cache: LicenseCache, transport: FakeTransport
+):
+    current = {"now": FIXED_NOW}
+    manager = LicenseManager(
+        cache=cache,
+        http_post=transport,
+        clock=lambda: current["now"],
+        instance_name=INSTANCE_NAME,
+    )
+    _activate_ok(manager, transport)
+    current["now"] = FIXED_NOW + timedelta(hours=2)
+    assert manager.load_cached_license().ok is True
+    current["now"] = FIXED_NOW - timedelta(hours=23)
+    snapshot = manager.load_cached_license()
+    assert snapshot.ok is False
+    assert snapshot.error_code == "clock_rollback"
+    assert manager.needs_revalidation() is True
+    assert manager.has_valid_pro_license() is False
+
+
+def test_clock_rollback_rejects_license_expired_relative_to_last_seen(
+    cache: LicenseCache, transport: FakeTransport
+):
+    current = {"now": FIXED_NOW}
+    manager = LicenseManager(
+        cache=cache,
+        http_post=transport,
+        clock=lambda: current["now"],
+        instance_name=INSTANCE_NAME,
+    )
+    payload = _activate_payload()
+    payload["license_key"]["expires_at"] = (FIXED_NOW + timedelta(hours=1)).isoformat()
+    transport.set_json(ACTIVATE_PATH, payload)
+    assert manager.activate(RAW_KEY, instance_name=INSTANCE_NAME).ok is True
+    current["now"] = FIXED_NOW + timedelta(hours=2)
+    expired = manager.load_cached_license()
+    assert expired.ok is False
+    current["now"] = FIXED_NOW + timedelta(minutes=30)
+    snapshot = manager.load_cached_license()
+    assert snapshot.ok is False
+    assert snapshot.error_code == "expired"
+    assert manager.has_valid_pro_license() is False
+
+
+def test_non_windows_fallback_secret_is_random_and_private(tmp_path: Path):
+    cache_a = LicenseCache(
+        cache_path=tmp_path / "a" / "license.cache",
+        secret_path=tmp_path / "a" / "license.hmac",
+        fallback_key_path=tmp_path / "a" / "license.wrap",
+        use_windows_dpapi=False,
+    )
+    cache_b = LicenseCache(
+        cache_path=tmp_path / "b" / "license.cache",
+        secret_path=tmp_path / "b" / "license.hmac",
+        fallback_key_path=tmp_path / "b" / "license.wrap",
+        use_windows_dpapi=False,
+    )
+    key_a = cache_a._fallback_key()
+    key_b = cache_b._fallback_key()
+    assert len(key_a) == 32
+    assert key_a != key_b
+    predictable = hashlib.sha256(
+        f"{cache_a.cache_path.resolve()}|{sys.platform}|markdown-viewer-license".encode()
+    ).digest()
+    assert key_a != predictable
+    assert cache_a._fallback_key() == key_a
+    if sys.platform != "win32":
+        mode = stat.S_IMODE(cache_a.fallback_key_path.stat().st_mode)
+        assert mode == 0o600
+    stored = cache_a.fallback_key_path.read_bytes()
+    assert stored == key_a
+
+    transport = FakeTransport()
+    manager = LicenseManager(
+        cache=cache_a,
+        http_post=transport,
+        clock=lambda: FIXED_NOW,
+        instance_name=INSTANCE_NAME,
+    )
+    _activate_ok(manager, transport)
+    assert cache_a.raw_text().startswith(licensing.CACHE_PREFIX_LOCAL)
+    assert RAW_KEY not in cache_a.raw_text()
+    assert manager.has_valid_pro_license() is True
+
+
+def test_api_base_host_allowlist_rejects_foreign_https_hosts(
+    cache: LicenseCache, transport: FakeTransport
+):
+    manager = LicenseManager(
+        api_base="https://evil.example",
+        cache=cache,
+        http_post=transport,
+        clock=lambda: FIXED_NOW,
+    )
+    result = manager.activate(RAW_KEY)
+    assert result.ok is False
+    assert result.error_code == "untrusted_host"
+    assert transport.calls == []
+    with pytest.raises(LicenseError) as exc:
+        require_https_url("https://evil.example/v1/licenses/activate")
+    assert exc.value.code == "untrusted_host"
+
+
+def test_test_allowlist_parameter_permits_explicit_host(
+    cache: LicenseCache, transport: FakeTransport
+):
+    manager = LicenseManager(
+        api_base="https://licenses.test.local",
+        cache=cache,
+        http_post=transport,
+        clock=lambda: FIXED_NOW,
+        allowed_hosts=("licenses.test.local",),
+        instance_name=INSTANCE_NAME,
+    )
+    transport.set_json(ACTIVATE_PATH, _activate_payload())
+    result = manager.activate(RAW_KEY, instance_name=INSTANCE_NAME)
+    assert result.ok is True
+    assert transport.calls[0][0].startswith("https://licenses.test.local/")
+
+
+def test_redirect_handler_rejects_non_allowlisted_hosts():
+    handler = _HttpsOnlyRedirectHandler()
+    with pytest.raises(Exception) as exc:
+        handler.redirect_request(
+            None, None, 302, "Found", {}, "https://evil.example/v1/licenses/activate"
+        )
+    assert "allowlisted" in str(exc.value).lower() or "https" in str(exc.value).lower()
+    with pytest.raises(Exception):
+        handler.redirect_request(
+            None, None, 302, "Found", {}, "http://api.lemonsqueezy.com/v1/licenses/activate"
+        )
+
+
+def test_oversized_cache_and_secret_files_are_rejected(
+    manager: LicenseManager, transport: FakeTransport, cache: LicenseCache
+):
+    _activate_ok(manager, transport)
+    cache.cache_path.write_bytes(b"x" * (licensing.MAX_LICENSE_FILE_BYTES + 1))
+    snapshot = manager.load_cached_license()
+    assert snapshot.ok is False
+    assert snapshot.error_code == "cache_rejected"
+
+    cache.cache_path.write_text("placeholder", encoding="utf-8")
+    cache.secret_path.write_bytes(b"y" * (licensing.MAX_LICENSE_FILE_BYTES + 1))
+    assert cache.load() is None
+
+
+def test_license_hmac_is_written_atomically(
+    manager: LicenseManager, transport: FakeTransport, cache: LicenseCache
+):
+    _activate_ok(manager, transport)
+    assert cache.secret_path.is_file()
+    assert not cache.secret_path.with_name(cache.secret_path.name + ".tmp").exists()
+    if sys.platform != "win32":
+        mode = stat.S_IMODE(cache.secret_path.stat().st_mode)
+        assert mode == 0o600
+        cache_mode = stat.S_IMODE(cache.cache_path.stat().st_mode)
+        assert cache_mode == 0o600
+    assert os.path.getsize(cache.secret_path) <= licensing.MAX_LICENSE_FILE_BYTES
