@@ -22,6 +22,9 @@ from .edit_backend import (
 )
 from .file_types import document_kind, is_markdown, is_supported_document
 from .md_converter import set_user_css
+from .reading_bookmarks import migrate_reading_bookmarks
+from .reading_position import bind_renderer as bind_markdown_reading_positions
+from .reading_position import migrate_reading_positions
 from .reading_style import reading_css_from_settings
 from .settings_dialog import SettingsDialog
 from .settings_store import APP as _APP
@@ -386,6 +389,8 @@ def _recover_relocations(window, settings, paths, file_arg):
             problems.append(f"原路徑草稿已保留：{old}\n{exc}")
     if mapping:
         migrate_document_edit_backends(mapping)
+        migrate_reading_positions(mapping, settings)
+        migrate_reading_bookmarks(mapping, settings)
         window._panel.recent.migrate_paths(mapping)
         pinned = settings.value("pinned_tabs", []) or []
         if isinstance(pinned, str):
@@ -460,6 +465,11 @@ def show_pending_recovery(window, *, notify_empty: bool = False):
     dialog.raise_()
     dialog.activateWindow()
     return dialog
+
+
+def bind_markdown_reading_memory(renderer) -> None:
+    """Persist Markdown anchors beside ``pdf_last_pages`` and restore them on load."""
+    bind_markdown_reading_positions(renderer)
 
 
 def pdf_pages_map() -> dict:

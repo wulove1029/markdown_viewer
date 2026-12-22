@@ -102,6 +102,8 @@ files = [
     "app/i18n.py", "app/tangram_links.py", "app/compare_view.py",
     "app/global_replace.py", "app/accessibility.py",
     "app/speech_reading.py",
+    "app/reading_time.py", "app/reading_position.py",
+    "app/navigation_history.py", "app/reading_bookmarks.py",
 ]
 
 [[tool.mypy.overrides]]

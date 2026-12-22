@@ -52,6 +52,7 @@ from .preview_reading import (
     load_preview_reading_prefs,
     preview_prefs_bootstrap_js,
 )
+from .reading_position import resolve_restore
 from .web_security import blocks_file_request, document_host, install_remote_file_guard
 from .worker_relay import WorkerRelay
 
@@ -743,6 +744,7 @@ class RendererView(QWebEngineView):
         self._pending_reading_anchor = None
         self._document_signature = None
         self._reading_positions = OrderedDict()
+        self._armed_reading_restore = None
         self._search_escape_generation = 0
         self._loading_generation: int | None = None
         self._loading_shield = _LoadingShield(self)
@@ -996,12 +998,58 @@ class RendererView(QWebEngineView):
                 or self._document_signature is None):
             return
         key = str(self._current_path)
+        anchor = dict(self._scroll_anchor)
         self._reading_positions.pop(key, None)
         self._reading_positions[key] = (
-            self._document_signature, self._scroll_y, dict(self._scroll_anchor)
+            self._document_signature, self._scroll_y, anchor
         )
         while len(self._reading_positions) > 32:
             self._reading_positions.popitem(last=False)
+        persister = getattr(self, "_persist_reading_position", None)
+        if callable(persister):
+            try:
+                persister(key, self._document_signature, self._scroll_y, anchor)
+            except (OSError, TypeError, ValueError):
+                return
+
+    def _stored_reading_position(self, path):
+        key = str(path)
+        remembered = self._reading_positions.get(key)
+        if remembered is not None:
+            return remembered
+        loader = getattr(self, "_load_reading_position", None)
+        if not callable(loader):
+            return None
+        try:
+            loaded = loader(key)
+        except (OSError, TypeError, ValueError):
+            return None
+        if not isinstance(loaded, tuple) or len(loaded) < 3:
+            return None
+        self._reading_positions.pop(key, None)
+        self._reading_positions[key] = loaded
+        while len(self._reading_positions) > 32:
+            self._reading_positions.popitem(last=False)
+        return loaded
+
+    def _prepare_reading_restore(self, path, scroll_y):
+        remembered = RendererView._stored_reading_position(self, path)
+        armed = getattr(self, "_armed_reading_restore", None)
+        self._armed_reading_restore = None
+        chosen, anchor = resolve_restore(
+            self._document_signature, scroll_y, remembered, armed
+        )
+        self._pending_reading_anchor = anchor
+        return chosen
+
+    def arm_reading_restore(self, scroll_y, anchor=None, signature=None):
+        """Apply this place on the next Markdown load when the scroll matches."""
+        try:
+            scroll = int(scroll_y)
+        except (TypeError, ValueError):
+            return
+        anchor_copy = dict(anchor) if isinstance(anchor, dict) else None
+        self._armed_reading_restore = (scroll, anchor_copy, signature)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1321,6 +1369,7 @@ class RendererView(QWebEngineView):
         return state_page_html(title, message, self._theme, label)
 
     def show_empty(self):
+        self._remember_reading_position()
         self._next_render_generation()
         self._pending_text_base_url = None
         self._current_path = None
@@ -1383,11 +1432,7 @@ class RendererView(QWebEngineView):
         self._pending_text_base_url = None
         self._current_path = path
         self._document_signature = self._reading_signature(path)
-        remembered = self._reading_positions.get(str(path))
-        self._pending_reading_anchor = (
-            remembered[2] if remembered and remembered[0] == self._document_signature
-            and scroll_y is not None and abs(remembered[1] - scroll_y) <= 2 else None
-        )
+        scroll_y = self._prepare_reading_restore(path, scroll_y)
         self._scroll_anchor = None
         self._scroll_y = int(scroll_y) if scroll_y else 0
         # Restore a remembered scroll position once the page finishes loading.
