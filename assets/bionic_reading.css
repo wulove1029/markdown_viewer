@@ -1,0 +1,8 @@
+.bionic-lead,
+b.bionic-lead {
+  font-weight: 700;
+}
+@media print {
+  .bionic-lead,
+  b.bionic-lead { font-weight: inherit; }
+}

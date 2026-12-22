@@ -104,6 +104,7 @@ files = [
     "app/speech_reading.py",
     "app/reading_time.py", "app/reading_position.py",
     "app/navigation_history.py", "app/reading_bookmarks.py",
+    "app/link_preview.py", "app/reading_enhance.py", "app/reading_style.py",
 ]
 
 [[tool.mypy.overrides]]

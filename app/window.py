@@ -519,6 +519,9 @@ class MainWindow(QMainWindow):
             serialize_table=self._inline_edit_serialize_table,
             reload=self._inline_edit_reload,
         )
+        from .link_preview import install_on_window
+
+        install_on_window(self)
         # True while the preview holds an inline editor with unsaved text.
         # The page pushes this (setInlineEditing) instead of the window asking
         # for it: runJavaScript is asynchronous, and every caller here is
@@ -996,6 +999,26 @@ class MainWindow(QMainWindow):
         from .reading_navigation import toggle_reading_focus
 
         toggle_reading_focus(self, checked)
+
+    def _toggle_bionic_reading(self, checked=None):
+        from .reading_enhance import toggle_bionic
+
+        toggle_bionic(self, checked)
+
+    def _toggle_preview_minimap(self, checked=None):
+        from .reading_enhance import toggle_minimap
+
+        toggle_minimap(self, checked)
+
+    def _expand_preview_sections(self, _checked=None):
+        from .reading_enhance import expand_all_sections
+
+        expand_all_sections(self)
+
+    def _collapse_preview_sections(self, _checked=None):
+        from .reading_enhance import collapse_all_sections
+
+        collapse_all_sections(self)
 
     def _show_writing_outline(self):
         if not self._edit_mode or self._active_edit_backend == edit_backend.WYSIWYG_BACKEND:

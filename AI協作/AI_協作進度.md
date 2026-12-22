@@ -120,6 +120,17 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 03:10 — Phase 4 Wave 4.2C 閱讀互動與外觀〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `app/pdf_view.py`、`app/backlinks_panel.py`、`app/compare_view.py`。`app/window.py` 只加薄轉呼叫與 hover 預覽 handler 註冊。
+- 連結懸停：`app/link_preview.py` 驗證路徑、讀取上限與 HTML 消毒；頁面卡片在 `assets/link_preview.js`，預設 `Ctrl`＋懸停。橋接槽是 `app/annotation_bridge.py` 的 `requestLinkPreview`。
+- 表格／章節／仿生／縮圖：演算法在 `app/reading_enhance.py` 與 `assets/reading_enhance_logic.js`，預覽腳本由 `app/renderer.py` 在註解注入之後載入。縮圖與預覽卡使用 `position: fixed`。跳到摺疊章節內的標題時，`renderer.scroll_to` 會先呼叫 `__mdRevealHeading`。
+- 字距與紙張：`app/reading_style.py` 新增 `reading_letter_spacing` 與護眼綠／柔和灰／低對比暗黑；設定頁在 `app/settings_dialog.py`。
+- 快捷鍵：`Ctrl+Alt+B` 仿生閱讀、`Ctrl+Alt+M` 縮圖、`Ctrl+Alt+E` 展開全部、`Ctrl+Alt+Shift+E` 摺疊全部。`find_shortcut_conflicts` 對 `WINDOW_SHORTCUTS` 與 `ALL_SHORTCUTS` 都是空的。
+- **驗證**（Linux／Python 3.13.18，offscreen）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`scripts/check_i18n.py` catalogs OK。相關套件 516 passed、21 skipped。`RUN_WEBENGINE_TESTS=1` 下捲動還原與 renderer switching → 19 passed。
+**→ 下一棒**：無，待 CI 與使用者審閱；不要合併。
+
 ### 2026-12-22 02:20 — 併入 main 並把閱讀段落聚焦改綁 Ctrl+Alt+G〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

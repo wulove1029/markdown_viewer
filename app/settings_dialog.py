@@ -60,11 +60,14 @@ from .i18n import (
     normalize_ui_language_setting,
     t,
 )
+from .link_preview import HOVER_MODE_KEY, load_hover_mode, save_hover_mode
 from .note_templates import default_subfolder
 from .reading_style import (
     FONTS,
-    WARM_DARK,
-    WARM_LIGHT,
+    LETTER_SPACING_DEFAULT,
+    LETTER_SPACING_MAX,
+    LETTER_SPACING_MIN,
+    PAPER_PALETTES,
     ReadingPreferences,
     load_reading_preferences,
     normalize_reading_preferences,
@@ -289,10 +292,31 @@ class SettingsDialog(QDialog):
         self._reading_paragraph_spin.setSuffix(" 倍字級")
         form.addRow("段落間距", self._reading_paragraph_spin)
 
+        self._reading_letter_spacing_spin = QDoubleSpinBox()
+        self._reading_letter_spacing_spin.setRange(LETTER_SPACING_MIN, LETTER_SPACING_MAX)
+        self._reading_letter_spacing_spin.setSingleStep(0.01)
+        self._reading_letter_spacing_spin.setDecimals(3)
+        self._reading_letter_spacing_spin.setSuffix(" em")
+        self._reading_letter_spacing_reset = QPushButton("重設")
+        self._reading_letter_spacing_reset.clicked.connect(self._reset_letter_spacing)
+        form.addRow("字距", self._reading_control_row(
+            self._reading_letter_spacing_spin, self._reading_letter_spacing_reset))
+
         self._reading_paper_combo = QComboBox()
         self._reading_paper_combo.addItem("跟隨介面主題", "follow")
         self._reading_paper_combo.addItem("暖色紙張（日間／夜間自動配色）", "warm")
+        self._reading_paper_combo.addItem("護眼綠", "eye_care")
+        self._reading_paper_combo.addItem("柔和灰", "soft_gray")
+        self._reading_paper_combo.addItem("低對比暗黑", "low_contrast_dark")
         form.addRow("紙張色彩", self._reading_paper_combo)
+
+        self._link_hover_combo = QComboBox()
+        self._link_hover_combo.addItem("Ctrl + 懸停", "ctrl")
+        self._link_hover_combo.addItem("直接懸停", "hover")
+        self._link_hover_combo.addItem("關閉", "off")
+        hover_index = self._link_hover_combo.findData(load_hover_mode(settings))
+        self._link_hover_combo.setCurrentIndex(max(0, hover_index))
+        form.addRow("連結預覽", self._link_hover_combo)
 
         self._reading_sample = QLabel()
         self._reading_sample.setObjectName("readingSample")
@@ -311,7 +335,10 @@ class SettingsDialog(QDialog):
             (self._reading_font_size_spin, "內文字級"), (self._reading_width_combo, "內容寬度"),
             (self._reading_width_spin, "自訂內容寬度"), (self._reading_spacing_combo, "行高"),
             (self._reading_line_height_spin, "自訂行高"),
-            (self._reading_paragraph_spin, "段落間距"), (self._reading_paper_combo, "紙張色彩"),
+            (self._reading_paragraph_spin, "段落間距"),
+            (self._reading_letter_spacing_spin, "字距"),
+            (self._reading_paper_combo, "紙張色彩"),
+            (self._link_hover_combo, "連結預覽"),
         ):
             widget.setAccessibleName(name)
             widget.setToolTip(name)
@@ -324,7 +351,8 @@ class SettingsDialog(QDialog):
         for combo in (self._reading_font_combo, self._reading_width_combo, self._reading_spacing_combo):
             combo.currentIndexChanged.connect(self._reading_detail_changed)
         for spin in (self._reading_font_size_spin, self._reading_width_spin,
-                     self._reading_line_height_spin, self._reading_paragraph_spin):
+                     self._reading_line_height_spin, self._reading_paragraph_spin,
+                     self._reading_letter_spacing_spin):
             spin.valueChanged.connect(self._reading_detail_changed)
         self._reading_paper_combo.currentIndexChanged.connect(self._update_reading_preview)
         self._update_reading_preview()
@@ -351,6 +379,7 @@ class SettingsDialog(QDialog):
             custom_line_height=self._reading_line_height_spin.value(),
             paragraph_spacing=self._reading_paragraph_spin.value(),
             paper=self._reading_paper_combo.currentData(),
+            letter_spacing=self._reading_letter_spacing_spin.value(),
         ))
 
     def _set_reading_controls(self, preferences: ReadingPreferences):
@@ -368,6 +397,7 @@ class SettingsDialog(QDialog):
             self._reading_width_spin.setValue(preferences.custom_width)
             self._reading_line_height_spin.setValue(preferences.custom_line_height)
             self._reading_paragraph_spin.setValue(preferences.paragraph_spacing)
+            self._reading_letter_spacing_spin.setValue(preferences.letter_spacing)
         finally:
             self._updating_reading = False
 
@@ -377,7 +407,14 @@ class SettingsDialog(QDialog):
         name = self._reading_preset_combo.currentData()
         if name != "custom":
             self._set_reading_controls(preset_preferences(
-                name, paper=self._reading_paper_combo.currentData()))
+                name,
+                paper=self._reading_paper_combo.currentData(),
+                letter_spacing=self._reading_letter_spacing_spin.value(),
+            ))
+        self._update_reading_preview()
+
+    def _reset_letter_spacing(self):
+        self._reading_letter_spacing_spin.setValue(LETTER_SPACING_DEFAULT)
         self._update_reading_preview()
 
     def _reading_detail_changed(self):
@@ -395,8 +432,10 @@ class SettingsDialog(QDialog):
         self._reading_width_spin.setEnabled(preferences.width == "custom")
         self._reading_line_height_spin.setEnabled(preferences.spacing == "custom")
         theme = get_theme(self._theme_combo.currentData())
-        if preferences.paper == "warm":
-            palette = WARM_DARK if theme.name == "dark" else WARM_LIGHT
+        palettes = PAPER_PALETTES.get(preferences.paper)
+        if palettes:
+            light, dark = palettes
+            palette = dark if theme.name == "dark" or preferences.paper == "low_contrast_dark" else light
             background, foreground = palette["page-bg"], palette["text"]
             border = palette["border"]
         else:
@@ -404,7 +443,8 @@ class SettingsDialog(QDialog):
         self._reading_sample.setStyleSheet(
             f"QLabel#readingSample {{ background: {background}; color: {foreground}; "
             f"border: 1px solid {border}; border-radius: 8px; "
-            f"font-family: {FONTS[preferences.font]}; font-size: {preferences.font_size}px; }}"
+            f"font-family: {FONTS[preferences.font]}; font-size: {preferences.font_size}px; "
+            f"letter-spacing: {preferences.letter_spacing:g}em; }}"
         )
         self._reading_sample.setText(
             "<b>留一點空間，讓思緒慢慢展開。</b><br>"
@@ -769,6 +809,8 @@ class SettingsDialog(QDialog):
         for key, value in self._reading_preferences().to_settings().items():
             settings.setValue(key, value)
             self.results[key] = value
+        hover_mode = save_hover_mode(self._link_hover_combo.currentData(), settings)
+        self.results[HOVER_MODE_KEY] = hover_mode
 
         # Export
         pdf_size = self._pdf_size_combo.currentData()
