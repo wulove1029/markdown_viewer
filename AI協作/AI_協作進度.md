@@ -120,6 +120,14 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 10:50 — 併入 main 的 PR #28 並保留 Wave 4.2B〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `origin/main` 前進到 `abd3583`（PR #28，Wave 4.2A PDF 閱讀升級）。把該提交合進 `cursor/wave-4.2b-deep-reading-f588`。實際衝突只在 `AI協作/AI_協作進度.md`；`CHANGELOG.md` 與 `pyproject.toml` 由 git 自動合併。進度紀錄同時保留 Wave 4.2B 與 Wave 4.2A 各節。mypy 清單同時包含 PDF 模組與閱讀清單／未連結提及／Portal。本分支沒有自行改 `app/pdf_view.py` 與 `app/toc.py`，這兩個檔維持 `main` 上 PR #28 的內容。
+- 前一輪 `5e1c0ef` 的 push CI 有一題 `tests/test_wysiwyg_webengine.py::test_editor_theme_picker_is_hit_testable_with_real_pointer_input` 失敗；同一 commit 的 pull_request CI 通過，進度紀錄也記過這題偶發。這次合併會再跑一輪 CI。
+- **驗證**（Linux／Python 3.12.3）：`ruff check .` 通過。`mypy --platform win32` → 44 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_reading_session.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py` → 208 passed。另跑 i18n、快捷鍵、大綱、標題跳轉、閱讀介面、劃詞查詢、無障礙，以及 PDF 閱讀升級／預覽閱讀／PDF 檢視 → 359 passed。
+**→ 下一棒**：推送後等 CI。不要合併 PR #27。
+
 ### 2026-12-22 10:35 — 併入 main 的 PR #23 並保留 Wave 4.2B〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步
