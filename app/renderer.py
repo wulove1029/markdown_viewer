@@ -1712,6 +1712,7 @@ class RendererView(QWebEngineView):
                 + _UNHANDLED_ESCAPE_JS
                 + "\n" + compose_interaction_js(self._reading_logic_js, self._reading_media_js)
                 + chrome
+                + (("\n" + self._reading_enhance_script()) if not self._current_path else "")
             )
             return
         boot = ("window.mdCode && window.mdCode.ensureAll();" if self._annot_json != "[]" else "")
@@ -1747,6 +1748,8 @@ class RendererView(QWebEngineView):
             + boot
             + "\n"
             + self._reading_chrome_script()
+            + "\n"
+            + self._reading_enhance_script()
             + "\n})();"
         )
 
@@ -1763,6 +1766,25 @@ class RendererView(QWebEngineView):
         from .reading_chrome import boot_script
 
         return boot_script(bool(getattr(self, "_reading_focus_enabled", False)))
+
+    def _reading_enhance_script(self) -> str:
+        from .reading_enhance import boot_script
+
+        return boot_script()
+
+    def apply_reading_enhance_prefs(self) -> None:
+        from .reading_enhance import apply_prefs_script
+
+        if getattr(self, "_inactive", False):
+            return
+        _run_page_javascript(self, apply_prefs_script())
+
+    def run_reading_enhance_command(self, command: str) -> None:
+        from .reading_enhance import run_preview_command
+
+        if getattr(self, "_inactive", False):
+            return
+        _run_page_javascript(self, run_preview_command(command))
 
     def set_search_escape_generation(self, generation: int):
         """Arm unhandled-Escape reports for the current search generation."""
@@ -2072,6 +2094,7 @@ class RendererView(QWebEngineView):
             window.__mdReadingRestore = null;
             var el = document.getElementById({anchor_json});
             if (!el) {{ return; }}
+            if (window.__mdRevealHeading) window.__mdRevealHeading(el);
             var reduce = window.matchMedia &&
                 window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             el.scrollIntoView({{ behavior: reduce ? 'auto' : 'smooth', block: 'start' }});

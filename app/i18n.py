@@ -153,6 +153,15 @@ _ZH_TW: dict[str, str] = {
     "a11y.settings.dialog": "設定對話框",
     "a11y.shortcuts.dialog": "鍵盤快捷鍵對話框",
     "a11y.shortcuts.search": "快捷鍵搜尋",
+    "settings.reading.letter_spacing": "字距",
+    "settings.reading.letter_spacing.reset": "重設字距",
+    "settings.reading.paper.eye_care": "護眼綠",
+    "settings.reading.paper.soft_gray": "柔和灰",
+    "settings.reading.paper.low_contrast_dark": "低對比暗黑",
+    "settings.reading.link_hover": "連結預覽",
+    "settings.reading.link_hover.ctrl": "Ctrl + 懸停",
+    "settings.reading.link_hover.hover": "直接懸停",
+    "settings.reading.link_hover.off": "關閉",
 }
 
 _EN: dict[str, str] = {
@@ -283,6 +292,15 @@ _EN: dict[str, str] = {
     "a11y.settings.dialog": "Settings dialog",
     "a11y.shortcuts.dialog": "Keyboard shortcuts dialog",
     "a11y.shortcuts.search": "Search shortcuts",
+    "settings.reading.letter_spacing": "Letter spacing",
+    "settings.reading.letter_spacing.reset": "Reset letter spacing",
+    "settings.reading.paper.eye_care": "Eye-care green",
+    "settings.reading.paper.soft_gray": "Soft gray",
+    "settings.reading.paper.low_contrast_dark": "Low-contrast dark",
+    "settings.reading.link_hover": "Link preview",
+    "settings.reading.link_hover.ctrl": "Ctrl + hover",
+    "settings.reading.link_hover.hover": "Hover",
+    "settings.reading.link_hover.off": "Off",
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {

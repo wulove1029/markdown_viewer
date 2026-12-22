@@ -6,8 +6,14 @@ import pytest
 from PySide6.QtCore import QSettings
 
 from app.reading_style import (
+    EYE_CARE_DARK,
+    EYE_CARE_LIGHT,
     FONTS,
+    LETTER_SPACING_KEY,
+    LOW_CONTRAST_DARK,
     PRESETS,
+    SOFT_GRAY_DARK,
+    SOFT_GRAY_LIGHT,
     WARM_DARK,
     WARM_LIGHT,
     ReadingPreferences,
@@ -122,3 +128,40 @@ def test_every_font_choice_contains_traditional_chinese_fallbacks():
     assert "Microsoft JhengHei" in FONTS["sans"]
     assert "Noto Sans TC" in FONTS["system"]
     assert "PMingLiU" in FONTS["serif"]
+
+
+def test_letter_spacing_is_clamped_persisted_and_emitted(tmp_path):
+    settings = QSettings(str(tmp_path / "prefs.ini"), QSettings.Format.IniFormat)
+    settings.setValue(LETTER_SPACING_KEY, 9)
+    prefs = load_reading_preferences(settings)
+    assert prefs.letter_spacing == 0.2
+    settings.setValue(LETTER_SPACING_KEY, "nan")
+    assert load_reading_preferences(settings).letter_spacing == 0.0
+    css = reading_css(preferences=replace(
+        ReadingPreferences(), letter_spacing=0.04, preset="custom",
+    ))
+    assert "letter-spacing: 0.04em;" in css
+    assert "--reading-letter-spacing: 0.04em;" in css
+    clamped = normalize_reading_preferences(ReadingPreferences(letter_spacing=-1))
+    assert clamped.letter_spacing == -0.05
+
+
+@pytest.mark.parametrize("paper,token", [
+    ("eye_care", EYE_CARE_LIGHT["page-bg"]),
+    ("soft_gray", SOFT_GRAY_LIGHT["page-bg"]),
+    ("low_contrast_dark", LOW_CONTRAST_DARK["page-bg"]),
+])
+def test_new_paper_presets_emit_screen_palettes(paper, token):
+    css = reading_css(preferences=ReadingPreferences(paper=paper, preset="custom"))
+    assert token in css
+    assert reading_css(preferences=ReadingPreferences(paper="follow")).count(token) == 0
+
+
+@pytest.mark.parametrize("palette", [
+    EYE_CARE_LIGHT, EYE_CARE_DARK, SOFT_GRAY_LIGHT, SOFT_GRAY_DARK, LOW_CONTRAST_DARK,
+])
+def test_new_paper_palettes_meet_contrast_targets(palette):
+    for foreground in ("text", "text-muted", "text-subtle", "heading", "accent"):
+        assert _contrast(palette[foreground], palette["page-bg"]) >= 4.5
+    assert _contrast(palette["text"], palette["accent-soft"]) >= 4.5
+    assert _contrast(palette["inline-code-text"], palette["inline-code-bg"]) >= 4.5

@@ -45,6 +45,11 @@ class AnnotationBridge(QObject):
         # through registered callables rather than signals: a QWebChannel slot
         # can only return a value synchronously.
         self._inline_edit_handlers: dict = {}
+        self._link_preview_handler = None
+
+    def set_link_preview_handler(self, handler) -> None:
+        """Host callback ``href -> payload dict`` for wiki / internal hover cards."""
+        self._link_preview_handler = handler
 
     def set_inline_edit_handlers(
         self,
@@ -172,6 +177,21 @@ class AnnotationBridge(QObject):
     def inlineEditPasteImage(self):
         """Save the clipboard image and return the Markdown link for it."""
         return self._dispatch("paste_image")
+
+    @Slot(str, result=str)
+    def requestLinkPreview(self, href: str) -> str:
+        """Return a sanitized hover-preview payload for *href*."""
+        handler = self._link_preview_handler
+        if handler is None:
+            return json.dumps({"ok": False, "error": "unavailable"})
+        try:
+            result = handler(href if isinstance(href, str) else "")
+        except Exception:  # noqa: BLE001
+            # Never forward exception text: it can contain local file paths.
+            result = {"ok": False, "error": "preview_unavailable"}
+        if not isinstance(result, dict):
+            result = {"ok": False, "error": "unavailable"}
+        return json.dumps(result, ensure_ascii=False)
 
     @Slot(str)
     def setReadingPreviewPrefs(self, payload: str) -> None:

@@ -246,6 +246,7 @@ class TestReadingPreferences:
         assert dlg._reading_width_spin.isEnabled()
         assert dlg._reading_line_height_spin.isEnabled()
         assert dlg._reading_preset_combo.currentData() == "custom"
+        dlg._reading_letter_spacing_spin.setValue(0.04)
         expected = dlg._reading_preferences()
         dlg.accept()
         assert SettingsDialog(None)._reading_preferences() == expected

@@ -1,0 +1,32 @@
+.md-preview-minimap {
+  position: fixed;
+  top: 72px;
+  right: 8px;
+  width: 14px;
+  bottom: 24px;
+  z-index: 30;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-alt, #ddd) 80%, transparent);
+  cursor: pointer;
+}
+.md-preview-minimap[hidden] { display: none !important; }
+.md-preview-minimap-viewport {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent, #4a7) 35%, transparent);
+  pointer-events: none;
+}
+.md-preview-minimap-mark {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 2px;
+  background: var(--accent, #4a7);
+  pointer-events: none;
+}
+.md-preview-minimap-mark.is-highlight { background: #d4a017; }
+@media print {
+  .md-preview-minimap { display: none !important; }
+}

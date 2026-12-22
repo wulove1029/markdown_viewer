@@ -326,6 +326,38 @@ WINDOW_SHORTCUTS: tuple[ShortcutSpec, ...] = (
         "Markdown 閱讀",
         "_cycle_speech_rate",
     ),
+    ShortcutSpec(
+        "view.bionic_reading",
+        "檢視與工具",
+        "仿生閱讀",
+        ("Ctrl+Alt+B",),
+        "主視窗",
+        "_toggle_bionic_reading",
+    ),
+    ShortcutSpec(
+        "view.preview_minimap",
+        "檢視與工具",
+        "預覽縮圖導覽",
+        ("Ctrl+Alt+M",),
+        "主視窗",
+        "_toggle_preview_minimap",
+    ),
+    ShortcutSpec(
+        "view.expand_sections",
+        "檢視與工具",
+        "展開全部章節",
+        ("Ctrl+Alt+E",),
+        "主視窗",
+        "_expand_preview_sections",
+    ),
+    ShortcutSpec(
+        "view.collapse_sections",
+        "檢視與工具",
+        "摺疊全部章節",
+        ("Ctrl+Alt+Shift+E",),
+        "主視窗",
+        "_collapse_preview_sections",
+    ),
 )
 
 

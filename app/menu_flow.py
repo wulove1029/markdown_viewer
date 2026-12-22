@@ -162,6 +162,19 @@ def build_menu_bar(self):
     self._reading_focus_action = command_act("view.reading_focus", "閱讀段落聚焦")
     self._reading_focus_action.setCheckable(True)
     view_menu.addAction(self._reading_focus_action)
+    view_menu.addAction(command_act("view.expand_sections", "展開全部章節"))
+    view_menu.addAction(command_act("view.collapse_sections", "摺疊全部章節"))
+    self._bionic_reading_action = command_act("view.bionic_reading", "仿生閱讀")
+    self._bionic_reading_action.setCheckable(True)
+    view_menu.addAction(self._bionic_reading_action)
+    self._preview_minimap_action = command_act("view.preview_minimap", "預覽縮圖導覽")
+    self._preview_minimap_action.setCheckable(True)
+    view_menu.addAction(self._preview_minimap_action)
+    from .reading_enhance import load_enhance_prefs
+
+    enhance_prefs = load_enhance_prefs()
+    self._bionic_reading_action.setChecked(enhance_prefs.bionic)
+    self._preview_minimap_action.setChecked(enhance_prefs.minimap)
     view_menu.addSeparator()
     self._compare_toggle_action = command_act(
         "view.compare_toggle", "切換右側對照視窗"
