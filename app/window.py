@@ -36,6 +36,7 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -156,6 +157,9 @@ from .theme import (
     TOOLBAR_HEIGHT,
     ThemeName,
     app_stylesheet,
+    apply_app_theme,
+    apply_combo_popup_theme,
+    apply_menu_theme,
     get_theme,
     svg_icon,
     toolbar_stylesheet,
@@ -1218,8 +1222,15 @@ QLabel#editorModeBadge {{
 """
         )
         self._tab_strip.apply_theme(self._theme)
-        from .theme import apply_combo_popup_theme
+        apply_app_theme(QApplication.instance(), self._theme)
         apply_combo_popup_theme(self._reading_mode_combo, self._theme)
+        controls = getattr(self, "_workspace_controls", None)
+        if controls is not None:
+            apply_combo_popup_theme(controls.mode, self._theme)
+            apply_combo_popup_theme(controls.backend, self._theme)
+            apply_menu_theme(controls.more_menu, self._theme)
+        for menu in self.menuBar().findChildren(QMenu):
+            apply_menu_theme(menu, self._theme)
         self._search_bar.setStyleSheet(self._search_style())
         self._panel.apply_theme(self._theme)
         if getattr(self, "_reading_tools", None) is not None:

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from . import edit_backend
 from .file_types import document_kind
-from .theme import svg_icon
+from .theme import menu_stylesheet, svg_icon
 
 
 class SearchLineEdit(QLineEdit):
@@ -70,9 +70,10 @@ QWidget#searchBar {{
     background: {self._theme.window};
     border-bottom: 1px solid {self._theme.border};
 }}
-QWidget#searchBar QWidget {{
+QWidget#searchBar QWidget:!QMenu {{
     background: transparent;
 }}
+{menu_stylesheet(self._theme)}
 QWidget#searchBar QLineEdit {{
     background: {self._theme.surface};
     border: 1px solid {self._theme.border};

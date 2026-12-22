@@ -120,6 +120,23 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 11:35 — 把 main 的 QMenu 修正合進 AI Agents 移除分支〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `origin/main` 前進到 `2661565`（PR #30）。把該提交合進 `cursor/remove-ai-agents-watchdog-acd9`。衝突在 `app/window.py` 與 `AI協作/AI_協作進度.md`。
+- `app/window.py` 保留 PR #30 的 `apply_app_theme`、選單列與工作區選單的 `apply_menu_theme`，以及閱讀模式／工作區下拉的 `apply_combo_popup_theme`。拿掉的只有 Agent 徽章、工具列按鈕與停靠面板的主題迴圈。`app/theme.py`、`tests/test_menu_popup_theme.py` 與 PR #30 改過的其他檔案與 `origin/main` 一致。
+- AI Agents／Watchdog 仍維持移除：`app/menu_flow.py` 沒有監看選單，`app/workspace_controls.py` 沒有 `_leave_agents_only`。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` → 45 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_ai_agents_removed.py tests/test_menu_popup_theme.py tests/test_menu_flow.py tests/test_window_integration.py` → 173 passed。
+**→ 下一棒**：推送 PR #31，等 Windows CI。不要合併。
+
+### 2026-12-22 11:40 — 修正淺色主題 QMenu 彈出選單黑底〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 根因：`app/theme.py:607` 的 `QWidget#topToolbar QWidget { background: transparent; }` 比 `QMenu` 規則更特定，工具列「更多」選單（`app/workspace_controls.py:69`）背景被畫成全透明。Windows 深色系統配色下，透明彈出層露出黑色原生底，但文字仍是淺色主題的深色，所以只有 hover 列可讀。同樣的後代透明規則也出現在 `panelHeader`（`app/theme.py:671`）與搜尋列（`app/search_flow.py:73`），會波及掛在這些父層底下的右鍵選單。未掛在主視窗下的 `QMenu()` 則會吃到作業系統 palette。
+- 修正：透明規則改成 `QWidget:!QMenu`，並補上完整 `QMenu` 樣式（選取、停用、分隔線、核取記號）。`apply_menu_theme`／`apply_app_theme`（`app/theme.py:120` 起）把選單 palette 與應用程式 palette 鎖在目前的淺／深主題；選單顯示時由 event filter 再套一次。工作區「閱讀／寫作」下拉改呼叫既有的 `apply_combo_popup_theme`。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` 通過。`scripts/check_i18n.py` catalogs OK。`tests/test_menu_popup_theme.py` 等選單／主題／主視窗相關 338 passed、5 skipped。完整 `pytest` 在這台 Linux 上於 `test_agent_watchdog_qt.py` 發生既有 segfault；排除後前段失敗皆為 Windows 路徑／`python.exe` 假設，與這次選單修正無關。離屏截圖：淺色選單 `#ffffff`、深色選單 `#202731`。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱。不要合併。
+
 ### 2026-12-22 11:25 — 移除 AI Agents 面板與 Agent Watchdog〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

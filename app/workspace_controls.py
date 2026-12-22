@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from . import edit_backend, view_mode
 from .command_palette import CommandPalette, action_entries
+from .theme import LIGHT, apply_menu_theme
 
 
 def _enabled(settings, key, default=False):
@@ -67,6 +68,7 @@ class WorkspaceControls(QObject):
         toolbar.insertWidget(toolbar.count() - 1, self.focus_button)
         self.more_button = QPushButton("更多")
         self.more_menu = QMenu(self.more_button)
+        apply_menu_theme(self.more_menu, getattr(window, "_theme", LIGHT))
         self.more_button.setMenu(self.more_menu)
         toolbar.insertWidget(toolbar.count() - 1, self.more_button)
 

@@ -24,7 +24,7 @@ from .file_ops import show_in_explorer
 from .file_types import is_pdf
 from .settings_store import APP as _APP
 from .settings_store import ORG as _ORG
-from .theme import LIGHT, Theme, menu_stylesheet, svg_icon
+from .theme import LIGHT, Theme, apply_menu_theme, menu_stylesheet, svg_icon
 
 _PATHS_KEY = "recent_files"
 _OPENED_AT_KEY = "recent_file_opened_at"
@@ -603,7 +603,7 @@ QListWidget#recentFilesList::item:disabled {{
     def _build_context_menu(self, item: QListWidgetItem | None) -> QMenu:
         """Build a row or empty-area menu without opening its modal popup."""
         menu = QMenu(self)
-        menu.setStyleSheet(self._menu_stylesheet())
+        apply_menu_theme(menu, self._theme)
 
         is_file = item is not None and item.data(_KIND_ROLE) == _KIND_FILE
         if is_file:

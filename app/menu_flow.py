@@ -42,6 +42,7 @@ from .recent_resources import (
 from .settings_store import APP as _APP
 from .settings_store import ORG as _ORG
 from .shortcuts import shortcut_by_id
+from .theme import apply_menu_theme
 from .toolbar_utilities import UPDATE_CHECKING
 
 _RECENT_RESOURCES_KEY = "recent_editor_resources"
@@ -496,6 +497,7 @@ def show_wysiwyg_export_menu(self) -> None:
     if view is None:
         return
     menu = _menu_cls()(self)
+    apply_menu_theme(menu, self._theme)
     menu.addAction(t("menu.file.export_pdf"), self._export_pdf)
     menu.addAction(t("menu.export.powerpoint"), self._export_pptx)
     menu.addAction(t("menu.file.export_word"), self._export_docx)
@@ -606,6 +608,7 @@ def on_wysiwyg_context_menu(self, x: int, y: int) -> None:
         return
     page = view.page()
     menu = _menu_cls()(self)
+    apply_menu_theme(menu, self._theme)
 
     copy_act = page.action(QWebEnginePage.WebAction.Copy)
     copy_act.setText("複製")
@@ -651,6 +654,7 @@ def show_tab_context_menu(self, pos):
 
 def build_tab_context_menu(self, idx: int):
     menu = _menu_cls()(self._tab_bar)
+    apply_menu_theme(menu, self._theme)
     if idx < 0 or idx >= self._tab_bar.count():
         return menu
     key = str(self._tab_bar.tabData(idx) or "")

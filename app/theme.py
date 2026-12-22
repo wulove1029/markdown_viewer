@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QMenu
 
 ThemeName = Literal["light", "dark"]
 
@@ -114,6 +115,132 @@ def get_theme(name: ThemeName) -> Theme:
     if name == "dark":
         return DARK
     return LIGHT
+
+
+def theme_palette(theme: Theme) -> QPalette:
+    """Build an opaque palette that follows the app theme, not the OS scheme."""
+    palette = QPalette()
+    surface = QColor(theme.surface)
+    window = QColor(theme.window)
+    text = QColor(theme.text)
+    muted = QColor(theme.text_muted)
+    subtle = QColor(theme.text_subtle)
+    hover = QColor(theme.surface_hover)
+    border = QColor(theme.border)
+    accent = QColor(theme.accent)
+    groups = (
+        QPalette.ColorGroup.Active,
+        QPalette.ColorGroup.Inactive,
+        QPalette.ColorGroup.Disabled,
+    )
+    for group in groups:
+        for role, color in (
+            (QPalette.ColorRole.Window, window),
+            (QPalette.ColorRole.WindowText, text),
+            (QPalette.ColorRole.Base, surface),
+            (QPalette.ColorRole.AlternateBase, QColor(theme.surface_alt)),
+            (QPalette.ColorRole.Text, text),
+            (QPalette.ColorRole.Button, surface),
+            (QPalette.ColorRole.ButtonText, text),
+            (QPalette.ColorRole.Highlight, hover),
+            (QPalette.ColorRole.HighlightedText, text),
+            (QPalette.ColorRole.ToolTipBase, QColor(theme.surface_alt)),
+            (QPalette.ColorRole.ToolTipText, text),
+            (QPalette.ColorRole.PlaceholderText, muted),
+            (QPalette.ColorRole.Light, surface),
+            (QPalette.ColorRole.Mid, border),
+            (QPalette.ColorRole.Dark, border),
+            (QPalette.ColorRole.Shadow, window),
+            (QPalette.ColorRole.Link, accent),
+            (QPalette.ColorRole.BrightText, QColor(theme.accent_text)),
+        ):
+            palette.setColor(group, role, color)
+    for role in (
+        QPalette.ColorRole.WindowText,
+        QPalette.ColorRole.Text,
+        QPalette.ColorRole.ButtonText,
+        QPalette.ColorRole.HighlightedText,
+    ):
+        palette.setColor(QPalette.ColorGroup.Disabled, role, subtle)
+    return palette
+
+
+def apply_theme_palette(target, theme: Theme) -> None:
+    """Apply the app theme palette to QApplication or a single widget."""
+    if target is None or not hasattr(target, "setPalette"):
+        return
+    target.setPalette(theme_palette(theme))
+
+
+_ACTIVE_MENU_THEME = LIGHT
+_MENU_THEME_FILTER = None
+
+
+class _MenuThemeFilter(QObject):
+    """Re-theme every QMenu popup so Windows dark mode cannot leak through."""
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Show and isinstance(watched, QMenu):
+            apply_menu_theme(watched, _ACTIVE_MENU_THEME)
+        return False
+
+
+def install_menu_theme_filter(app, theme: Theme) -> None:
+    """Keep showing menus aligned with the current in-app theme."""
+    global _ACTIVE_MENU_THEME, _MENU_THEME_FILTER
+    _ACTIVE_MENU_THEME = theme
+    if app is None:
+        return
+    if _MENU_THEME_FILTER is None:
+        _MENU_THEME_FILTER = _MenuThemeFilter(app)
+        app.installEventFilter(_MENU_THEME_FILTER)
+
+
+def apply_app_theme(app, theme: Theme) -> None:
+    """Make native popups follow the in-app Light/Dark theme."""
+    apply_theme_palette(app, theme)
+    install_menu_theme_filter(app, theme)
+
+
+def apply_menu_theme(menu, theme: Theme) -> None:
+    """Give a popup menu an opaque themed surface, palette, and stylesheet."""
+    if menu is None or not hasattr(menu, "setPalette"):
+        return
+    palette = theme_palette(theme)
+    surface = QColor(theme.surface)
+    text = QColor(theme.text)
+    hover = QColor(theme.surface_hover)
+    subtle = QColor(theme.text_subtle)
+    for group in (
+        QPalette.ColorGroup.Active,
+        QPalette.ColorGroup.Inactive,
+        QPalette.ColorGroup.Disabled,
+    ):
+        palette.setColor(group, QPalette.ColorRole.Window, surface)
+        palette.setColor(group, QPalette.ColorRole.Base, surface)
+        palette.setColor(group, QPalette.ColorRole.Button, surface)
+        palette.setColor(group, QPalette.ColorRole.WindowText, text)
+        palette.setColor(group, QPalette.ColorRole.Text, text)
+        palette.setColor(group, QPalette.ColorRole.ButtonText, text)
+        palette.setColor(group, QPalette.ColorRole.Highlight, hover)
+        palette.setColor(group, QPalette.ColorRole.HighlightedText, text)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, subtle)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, subtle)
+    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, subtle)
+    widgets = [menu]
+    finder = getattr(menu, "findChildren", None)
+    if callable(finder):
+        widgets.extend(finder(QMenu))
+    for widget in widgets:
+        widget.setPalette(palette)
+        fill = getattr(widget, "setAutoFillBackground", None)
+        if callable(fill):
+            fill(True)
+        if getattr(widget, "objectName", lambda: "")() == "documentTabsMenu":
+            continue
+        sheet = getattr(widget, "setStyleSheet", None)
+        if callable(sheet):
+            sheet(menu_stylesheet(theme))
 
 
 def apply_combo_popup_theme(combo, theme: Theme) -> None:
@@ -312,8 +439,9 @@ QMenu {{
     color: {theme.text};
 }}
 QMenu::item {{
-    padding: 6px 20px;
+    padding: 6px 20px 6px 28px;
     color: {theme.text};
+    background: transparent;
 }}
 QMenu::item:selected {{
     background: {theme.surface_hover};
@@ -321,11 +449,42 @@ QMenu::item:selected {{
 }}
 QMenu::item:disabled {{
     color: {theme.text_subtle};
+    background: transparent;
+}}
+QMenu::item:selected:disabled {{
+    background: {theme.surface_alt};
+    color: {theme.text_subtle};
 }}
 QMenu::separator {{
     height: 1px;
     background: {theme.border};
     margin: 4px 8px;
+}}
+QMenu::indicator {{
+    width: 14px;
+    height: 14px;
+    margin-left: 6px;
+}}
+QMenu::indicator:non-exclusive:unchecked,
+QMenu::indicator:exclusive:unchecked {{
+    background: {theme.surface};
+    border: 1px solid {theme.border};
+    border-radius: 2px;
+}}
+QMenu::indicator:non-exclusive:checked,
+QMenu::indicator:exclusive:checked {{
+    background: {theme.accent};
+    border: 1px solid {theme.accent};
+    border-radius: 2px;
+}}
+QMenu::indicator:disabled {{
+    background: {theme.surface_alt};
+    border: 1px solid {theme.border};
+}}
+QMenu::right-arrow {{
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
 }}
 """
 
@@ -604,7 +763,7 @@ QWidget#toolbar, QFrame#toolbar, QWidget#topToolbar, QFrame#topToolbar {{
     min-height: {TOOLBAR_HEIGHT}px;
     max-height: {TOOLBAR_HEIGHT}px;
 }}
-QWidget#topToolbar QWidget, QFrame#topToolbar QWidget {{
+QWidget#topToolbar QWidget:!QMenu, QFrame#topToolbar QWidget:!QMenu {{
     background: transparent;
 }}
 QToolButton,
@@ -646,6 +805,12 @@ QWidget#topToolbar QPushButton:disabled, QFrame#topToolbar QPushButton:disabled 
     border-color: transparent;
     color: {theme.text_subtle};
 }}
+{menu_stylesheet(theme)}
+QWidget#topToolbar QMenu, QFrame#topToolbar QMenu {{
+    background: {theme.surface};
+    border: 1px solid {theme.border};
+    color: {theme.text};
+}}
 """
 
 
@@ -668,7 +833,7 @@ QWidget#panelHeader, QFrame#panelHeader {{
     border-bottom: 1px solid {theme.border};
     min-height: {TOOLBAR_HEIGHT}px;
 }}
-QWidget#panelHeader QWidget, QFrame#panelHeader QWidget {{
+QWidget#panelHeader QWidget:!QMenu, QFrame#panelHeader QWidget:!QMenu {{
     background: transparent;
 }}
 QLabel {{
@@ -678,6 +843,7 @@ QLabel {{
 QLabel[muted="true"] {{
     color: {theme.text_muted};
 }}
+{menu_stylesheet(theme)}
 QLabel#panelTitle {{
     color: {theme.text};
     font-size: 13px;
