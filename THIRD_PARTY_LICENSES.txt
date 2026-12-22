@@ -1,0 +1,246 @@
+﻿THIRD-PARTY LICENSES
+Markdown Viewer runtime distribution
+================================================================
+This file lists third-party components that are shipped with the packaged
+application (PyInstaller --onedir output and the Windows installer). Versions
+below are taken from requirements.lock (Windows x64 / CPython 3.13),
+markdown_viewer.spec, and the files actually present under assets/.
+
+本檔列出隨包裝應用程式散布的第三方元件（PyInstaller --onedir 輸出與
+Windows 安裝程式）。版本取自 requirements.lock（Windows x64 / CPython 3.13）、
+markdown_viewer.spec，以及 assets/ 內實際存在的檔案。
+
+Build-only tools (PyInstaller, pytest, ruff, mypy, Pillow used by
+tools/build_icon.py) are not listed as runtime components.
+
+僅用於建置的工具（PyInstaller、pytest、ruff、mypy，以及 tools/build_icon.py
+使用的 Pillow）不列為執行期元件。
+
+================================================================
+1. Qt / PySide6 / Shiboken6  —  LGPL-3.0
+================================================================
+Components:
+  PySide6 6.11.2, PySide6_Essentials 6.11.2, PySide6_Addons 6.11.2,
+  shiboken6 6.11.2
+  Qt libraries used by the app include Qt Core, GUI, Widgets, Network,
+  SVG, PDF, PDF Widgets, WebChannel, WebEngine (Chromium), and TextToSpeech.
+
+License: GNU Lesser General Public License version 3 (LGPL-3.0), with Qt
+Company licensing also offering a commercial Qt license. This distribution
+uses the LGPL option.
+
+Dynamic linking and relinking (LGPL-3.0 compliance notice):
+  The Windows package is built with PyInstaller in --onedir mode
+  (COLLECT, upx=False). PySide6 / Qt / Shiboken shared libraries are shipped
+  as separate DLL files next to MarkdownViewer.exe, not statically linked
+  into a single binary and not compressed with UPX. A recipient may replace
+  or relink those LGPL libraries with a compatible modified version, and may
+  reverse engineer the application to the extent needed to debug such
+  modifications, as required by LGPL-3.0 sections 4(d) and 4(e).
+  Corresponding Qt / PySide6 source is available from:
+    https://www.qt.io/download-open-source
+    https://download.qt.io/
+    https://pypi.org/project/PySide6/
+    https://code.qt.io/
+
+Qt WebEngine embeds Chromium. Chromium and its third-party components are
+provided under BSD-style and other permissive licenses. Chromium license
+texts are included in the Qt WebEngine resources shipped beside the
+application.
+
+Full license texts shipped with this distribution (LGPL-3.0 Section 4(b)):
+  licenses/LGPL-3.0.txt
+  licenses/GPL-3.0.txt
+LGPL-3.0 incorporates the terms of GNU GPL version 3. Both official texts
+are installed in the licenses\ directory beside the application.
+Online copies: https://www.gnu.org/licenses/lgpl-3.0.html
+               https://www.gnu.org/licenses/gpl-3.0.html
+
+本套件以 PyInstaller --onedir（COLLECT、upx=False）建置。PySide6 / Qt /
+Shiboken 以獨立 DLL 動態連結並與主程式並列，未靜態連結、未使用 UPX。
+使用者得依 LGPL-3.0 替換或重新連結相容的修改版函式庫。
+完整授權條文隨軟體安裝於 licenses\LGPL-3.0.txt 與 licenses\GPL-3.0.txt。
+
+================================================================
+2. PyMuPDF / MuPDF  —  AGPL-3.0 OR Artifex commercial license
+================================================================
+Component: pymupdf 1.28.2 (MuPDF engine)
+License: Dual Licensed — GNU Affero General Public License 3.0 or Artifex
+Commercial License.
+
+PyMuPDF is imported at runtime for PDF outline, annotation, and related
+features. Closed-source commercial distribution of an application that
+includes AGPL PyMuPDF is not permitted unless a commercial license is
+obtained from Artifex, or the combined work is offered under AGPL-3.0 with
+corresponding source. See https://pymupdf.io/licensing and
+https://artifex.com/licensing.
+
+PyMuPDF 於執行期用於 PDF 大綱、註解等功能。若以閉源方式商業散布且包含
+AGPL 版 PyMuPDF，須先取得 Artifex 商業授權，或將組合作品依 AGPL-3.0
+提供對應原始碼。
+
+================================================================
+3. Other runtime Python packages
+================================================================
+markdown-it-py 4.2.0          MIT
+mdit-py-plugins 0.6.1         MIT
+mdurl 0.1.2                   MIT
+linkify-it-py 2.2.0           MIT
+Pygments 2.21.0               BSD-2-Clause
+python-docx 1.2.0             MIT
+python-pptx 1.0.2             MIT
+lxml 6.1.3                    BSD-3-Clause
+XlsxWriter 3.2.9              BSD-2-Clause  (pulled in by python-pptx)
+Send2Trash 2.1.0              BSD-3-Clause
+PyYAML 6.0.3                  MIT
+psutil 7.2.2                  BSD-3-Clause
+typing_extensions 4.16.0      PSF-2.0
+
+These packages are collected by PyInstaller because they are imported by
+the application or by the Office export stack listed in
+markdown_viewer.spec (hiddenimports / collect_data_files).
+
+================================================================
+4. Vditor (Office Viewer fork)  —  MIT
+================================================================
+Location: assets/vditor/
+License file: assets/vditor/LICENSE
+Copyright (c) 2020 Weijan Chen
+The bundled tree is the offline Vditor fork shipped by Office Viewer 4.2.0
+(cweijan.vscode-office), based on upstream Vditor
+(https://github.com/Vanessa219/vditor). See assets/vditor/README.md.
+The editor bundle reports Vditor 4.0.0.
+
+Nested runtime libraries inside the Vditor tree:
+  highlight.js 11.7.0                 BSD-3-Clause
+    assets/vditor/dist/js/highlight.js/LICENSE
+  Lute (gopherjs build, Go 1.17.13)   MIT (88250/lute)
+  Mermaid 11.15.0                     MIT  (see section 5)
+  KaTeX 0.16.47 + fonts               MIT + SIL OFL 1.1 (see section 6)
+  markmap-lib / markmap-view          MIT
+  D3 7.9.0                            ISC
+  plantuml-encoder                    MIT
+  CodeMirror language packages        MIT
+  Ant Design / Material icon sets     MIT / Apache-2.0 as marked upstream
+
+================================================================
+5. Mermaid  —  MIT
+================================================================
+Version: 11.15.0
+Locations:
+  assets/mermaid.min.js
+  assets/vditor/dist/js/mermaid/mermaid.min.js
+License file: assets/mermaid.LICENSE
+Copyright (c) 2014-2022 Knut Sveidqvist
+
+The bundled Mermaid builds include DOMPurify 3.4.0, dual-licensed
+Apache-2.0 OR MPL-2.0. This distribution elects Apache-2.0.
+See assets/mermaid.LICENSE.
+
+================================================================
+6. KaTeX  —  MIT; KaTeX fonts — SIL OFL 1.1
+================================================================
+Preview / HTML export:
+  KaTeX 0.16.11
+  assets/katex/katex.min.js, katex.min.css, fonts/
+WYSIWYG editor:
+  KaTeX 0.16.47
+  assets/vditor/dist/js/katex/
+
+License file: assets/katex/LICENSE
+KaTeX software: MIT, Copyright (c) 2013-2020 Khan Academy and other
+contributors.
+KaTeX fonts: SIL Open Font License, Version 1.1.
+The fonts may be bundled with this software. They may not be sold by
+themselves. See assets/katex/LICENSE for the full OFL 1.1 text.
+
+================================================================
+7. Bundled CSS with third-party provenance
+================================================================
+assets/github.css
+  Unmodified copy of github-markdown-css (light theme), the generated
+  stylesheet that replicates GitHub Markdown appearance. Distinctive
+  markers include .markdown-body, .octicon, and .markdown-alert.
+  Upstream: https://github.com/sindresorhus/github-markdown-css
+  License: MIT, Copyright (c) Sindre Sorhus <sindresorhus@gmail.com>
+  The current renderer loads assets/obsidian-light.css; github.css is still
+  packaged because markdown_viewer.spec copies the entire assets/ tree.
+  github-markdown-css reproduces GitHub's visual design. GitHub and the
+  Octicons marks are trademarks of GitHub, Inc. Redistribution of this CSS
+  requires the MIT copyright notice above.
+
+assets/obsidian-light.css
+  Current file is the application's own token-based preview theme. The
+  filename and the 2026-05-15 initial comment "Obsidian-inspired light
+  theme" record inspiration from Obsidian, which is a trademark of
+  Dynalist Inc. The shipped CSS is not a copy of Obsidian's stylesheet.
+
+================================================================
+8. Application icon
+================================================================
+ICON/icon.png and ICON/icon.ico were redesigned in-repo on 2026-06-30.
+The current mark is a white Markdown "M" with a downward arrow on a
+gradient squircle. That "M-down" device is the widely recognized Markdown
+logo associated with Dustin Curtis / the Markdown project. Confirm
+trademark clearance before commercial sale. The previous icon (2026-05-15)
+included a Git branch mark resembling the Git logo.
+
+================================================================
+License texts (short forms)
+================================================================
+
+----- MIT License -----
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----- BSD 2-Clause -----
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.
+
+----- BSD 3-Clause -----
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.
+
+----- ISC License (D3) -----
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
+
+Full license texts for Vditor, highlight.js, Mermaid, and KaTeX / KaTeX fonts
+are installed beside those assets. The official GNU LGPL-3.0 and GPL-3.0
+texts required by LGPL-3.0 Section 4(b) are installed at
+licenses/LGPL-3.0.txt and licenses/GPL-3.0.txt. The PyMuPDF AGPL-3.0 text
+is available from the upstream projects listed above.

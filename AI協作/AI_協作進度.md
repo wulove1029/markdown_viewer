@@ -120,6 +120,16 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 13:05 — Track P0 補上 LGPL 反向工程例外與 GNU 授權全文〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 依 PR #33 審查意見，品牌佔位欄位維持原樣。`EULA.txt` 第 3(c) 條補上 LGPL-3.0 例外：英文對齊 Section 4(d) 的修改、替換、重新連結，以及為除錯該等修改所必要之反向工程；中文寫入「不適用於依 LGPL-3.0 等第三方開源授權所允許之修改、替換、重新連結，以及為除錯該等修改所必要之反向工程」。檔案維持 UTF-8 BOM。
+- 自 GNU FTP 放入官方全文 `licenses/LGPL-3.0.txt` 與 `licenses/GPL-3.0.txt`（UTF-8）。`markdown_viewer.spec` 以 `licenses` 子目錄打包；`installer.iss` 安裝到 `{app}\licenses`。`THIRD_PARTY_LICENSES.txt` 標明這兩個隨附路徑。
+- 測試：`tests/test_packaging_compliance.py` 檢查 EULA 中英例外、授權全文、spec 與 notices 路徑；`tests/test_installer_script.py` 檢查安裝腳本把兩份授權裝進 `licenses\`。
+- 未改 `app/pdf_*.py`、`app/window.py`、`app/i18n.py`、`requirements*.txt`。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` → 45 source files, no issues。`pytest tests/test_installer_script.py tests/test_packaging_compliance.py tests/test_package_policy.py tests/test_bump_version.py` → 40 passed。
+**→ 下一棒**：推送後等 PR #33 的 Windows CI。不要合併。
+
 ### 2026-12-22 11:35 — 把 main 的 QMenu 修正合進 AI Agents 移除分支〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步
