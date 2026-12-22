@@ -5,7 +5,9 @@ from tools.package_policy import (
     agent_bundle_datas,
     agent_bundle_source,
     filter_webengine_locales,
+    missing_texttospeech_binaries,
     stdlib_imports,
+    texttospeech_plugin_files,
 )
 
 block_cipher = None
@@ -49,6 +51,7 @@ a = Analysis(
         'PySide6.QtWebChannel',
         'PySide6.QtWebEngineCore',
         'PySide6.QtWebEngineWidgets',
+        'PySide6.QtTextToSpeech',
         'PySide6.QtSvg',
         'shiboken6',
     ] + _agent_hiddenimports,
@@ -65,6 +68,13 @@ a = Analysis(
 # The desktop UI is Chinese; retain both Chinese locales plus Chromium's
 # English fallback. Never filter resource packs outside qtwebengine_locales.
 a.datas = filter_webengine_locales(a.datas)
+
+# SAPI / WinRT (or the platform's speech plugin) must sit next to the other
+# Qt plugins. Plugins the Qt hook already collected are left alone. If the
+# folder is missing, this adds nothing and the app reports "no speech engine".
+a.binaries += missing_texttospeech_binaries(
+    a.binaries, texttospeech_plugin_files()
+)
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

@@ -100,6 +100,7 @@ files = [
     "app/zoom_flow.py", "app/menu_flow.py", "app/html_portable_export.py",
     "app/i18n.py", "app/tangram_links.py", "app/compare_view.py",
     "app/global_replace.py", "app/accessibility.py",
+    "app/speech_reading.py",
 ]
 
 [[tool.mypy.overrides]]
