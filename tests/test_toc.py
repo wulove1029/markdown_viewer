@@ -4,12 +4,14 @@ from PySide6.QtGui import QColor, QFontMetrics
 from app.theme import DARK
 from app.toc import (
     _DEPTH_ROLE,
+    _HAS_CHILDREN_ROLE,
     _LEVEL_ROLE,
     _MAX_TOC_DEPTH,
     _TARGET_ROLE,
     _TOC_INDENT,
     _TOC_ROW_HEIGHT,
     TocView,
+    visible_entry_indexes,
 )
 
 
@@ -172,5 +174,114 @@ def test_active_anchor_and_theme_update_preserve_items_and_selection(qapp):
         assert view._list.currentItem() is view._list.item(0)
         view.set_active_anchor("")
         assert view._list.currentItem() is None
+    finally:
+        view.close()
+
+
+_OUTLINE = [
+    (1, "指南", "guide"),
+    (2, "安裝", "install"),
+    (3, "Windows", "windows"),
+    (2, "使用", "usage"),
+]
+
+
+def test_visible_indexes_keep_ancestors_and_restore_collapse():
+    levels = [1, 2, 3, 2]
+    titles = [item[1] for item in _OUTLINE]
+    assert visible_entry_indexes(levels, titles, "", set()) == [0, 1, 2, 3]
+    assert visible_entry_indexes(levels, titles, "   ", {0}) == [0]
+    assert visible_entry_indexes(levels, titles, "", {1}) == [0, 1, 3]
+    assert visible_entry_indexes(levels, titles, "windows", {0, 1}) == [0, 1, 2]
+    assert visible_entry_indexes(levels, titles, "沒有這個字", set()) == []
+    assert visible_entry_indexes(levels, titles, "使用 指南", set()) == []
+    assert visible_entry_indexes(levels, titles, "安", set()) == [0, 1]
+
+
+def test_toc_collapse_filter_and_click_keep_full_entries(qapp):
+    from PySide6.QtCore import QEvent, QPoint, QRectF
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtTest import QTest
+
+    clicked = []
+    view = TocView(clicked.append)
+    try:
+        view.resize(280, 360)
+        view.show()
+        view.update_headings(_OUTLINE)
+        qapp.processEvents()
+
+        assert view.entries() == _OUTLINE
+        assert view._filter.objectName() == "tocFilter"
+        assert view._list.item(0).data(_HAS_CHILDREN_ROLE) is True
+        assert view._list.item(3).data(_HAS_CHILDREN_ROLE) is False
+
+        view.collapse_all()
+        assert [view._list.item(i).isHidden() for i in range(4)] == [
+            False, True, True, True
+        ]
+        assert view.entries() == _OUTLINE
+
+        view.expand_all()
+        assert all(not view._list.item(i).isHidden() for i in range(4))
+
+        view.toggle_collapsed(1)
+        assert view._list.item(2).isHidden() is True
+        assert view._list.item(3).isHidden() is False
+        view._list.setCurrentRow(1)
+        view.step(1)
+        assert clicked == ["usage"]
+
+        view._filter.setText("Windows")
+        qapp.processEvents()
+        assert [view._list.item(i).isHidden() for i in range(4)] == [
+            False, False, False, True
+        ]
+        assert view._filter_empty.isHidden() is True
+        view._filter.clear()
+        qapp.processEvents()
+        assert view._list.item(2).isHidden() is True
+
+        view._filter.setText("找不到")
+        assert view._filter_empty.isVisible() is True
+        assert all(view._list.item(i).isHidden() for i in range(4))
+        view._filter.clear()
+
+        view.expand_all()
+        view._list.itemClicked.emit(view._list.item(2))
+        assert clicked[-1] == "windows"
+        view.set_active_anchor("usage")
+        assert view._list.currentItem().data(_TARGET_ROLE) == "usage"
+
+        view._filter.setFocus()
+        QTest.keyClicks(view._filter, "use")
+        assert view._filter.text() == "use"
+        view._filter.setText("使用")
+        assert view._list.item(3).isHidden() is False
+        assert view._list.item(2).isHidden() is True
+
+        view._filter.clear()
+        view.expand_all()
+        qapp.processEvents()
+        rect = QRectF(view._list.visualItemRect(view._list.item(0)))
+        center = view._delegate.chevron_rect(rect, 0).center()
+        assert view._chevron_at(QPoint(int(center.x()), int(center.y()))) == 0
+        press = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            center,
+            center,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        before = len(clicked)
+        assert view.eventFilter(view._list.viewport(), press) is True
+        assert len(clicked) == before
+        assert view._list.item(1).isHidden() is True
+
+        text = view._delegate.text_rect(rect, 0)
+        assert view._chevron_at(QPoint(int(text.center().x()), int(text.center().y()))) is None
+        view._list.itemClicked.emit(view._list.item(0))
+        assert clicked[-1] == "guide"
     finally:
         view.close()

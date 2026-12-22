@@ -120,6 +120,13 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 10:35 — 併入 main 的 PR #23 並保留 Wave 4.2B〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `origin/main` 前進到 `8cb4b53`（PR #23）。把該提交合進 `cursor/wave-4.2b-deep-reading-f588`。實際衝突只在 `AI協作/AI_協作進度.md`；`CHANGELOG.md`、`app/menu_flow.py`、`app/window.py` 由 git 自動合併。進度紀錄同時保留 Wave 4.2B 與 PR #23 各節。選單同時保留標題跳轉、閱讀段落聚焦、Portal 與閱讀清單。主視窗同時保留 `_show_heading_jump`／`_toggle_reading_focus` 與閱讀清單、未連結提及、Portal 轉呼叫。本分支沒有再改 `app/pdf_view.py` 與 `app/toc.py`，這兩個檔維持 `main` 上 PR #23 的內容。
+- **驗證**（Linux／Python 3.12.3）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_reading_session.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_i18n.py tests/test_shortcuts.py tests/test_toc.py tests/test_heading_jump.py tests/test_reading_chrome.py tests/test_reading_navigation.py tests/test_selection_lookup.py tests/test_accessibility.py` → 300 passed。
+**→ 下一棒**：推送後等 CI。不要合併 PR #27。
+
 ### 2026-12-22 10:22 — Wave 4.2B 閱讀清單、未連結提及與 Portal 參照〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
@@ -129,6 +136,33 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 - Portal：`app/portal_refs.py` 保存章節綁定。`app/compare_view.py` 可開關自動參照；開啟時捲過綁定區段或文內 `[[note#heading]]`、`#anchor`、註腳／定義參照會跳轉對照窗格，關閉後恢復獨立捲動。
 - **驗證**（Linux／Python 3.12.3；CI 目標 3.13，`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_reading_session.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_i18n.py` → 234 passed。完整套件在這台 Linux 上另有 Watchdog／IPC／CLI 等既有失敗，與本次改動無關。
 **→ 下一棒**：無，待 Windows CI 與使用者審閱。不要合併。
+
+### 2026-12-22 02:20 — 併入 main 並把閱讀段落聚焦改綁 Ctrl+Alt+G〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 把 `origin/main` 的 `7c2d8c1` 合進 `cursor/phase4-wave-41c-reading-ui-637c`。衝突在 `app/renderer.py`、`CHANGELOG.md`、`AI協作/AI_協作進度.md`。`app/renderer.py` 同時保留 Wave 4.1A 的 `reading_logic.js`／`compose_interaction_js`，以及本分支的 `_reading_focus_enabled` 與 `_reading_chrome_script`。朗讀、預覽閱讀、閱讀位置／歷史／書籤都留著。
+- 朗讀已使用 `Ctrl+Alt+R`。閱讀段落聚焦改綁 `Ctrl+Alt+G`（`app/shortcuts.py` 的 `view.reading_focus`）。`Ctrl+Alt+G` 與 `Ctrl+Alt+M` 在合併前的程式與快捷鍵表都沒有登記；`Ctrl+G` 仍是筆記關聯圖，`Alt+R` 仍是閱讀尺。選單提示由 `command_act` 讀快捷鍵表。
+- **驗證**：`WINDOW_SHORTCUTS` 序列無重複；`find_shortcut_conflicts` 對 `WINDOW_SHORTCUTS` 與 `ALL_SHORTCUTS` 都是空的。`pytest tests/test_shortcuts.py tests/test_toc.py tests/test_heading_jump.py tests/test_reading_chrome.py tests/test_reading_navigation.py tests/test_selection_lookup.py tests/test_menu_flow.py tests/test_speech_reading.py tests/test_preview_reading.py tests/test_reading_session.py tests/test_accessibility.py` → 123 passed。`RUN_WEBENGINE_TESTS=1` 下 `tests/test_annotation_bridge.py` 與兩則捲動還原測試 → 19 passed。
+**→ 下一棒**：推送後等 CI。不要合併 PR #23。
+
+### 2026-12-22 01:35 — 章節麵包屑改為固定定位，避免捲動還原位移〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- CI `webengine (renderer)` 兩案失敗：`tests/test_renderer_switching.py:235` 還原 `scrollY` 900 變成 935；`tests/test_release_validation.py:104` 由 500 變成 535。差 35px，是麵包屑列展開後佔住文件流，捲動錨定把 `scrollY` 往下推。
+- `assets/section_breadcrumb.css` 改為 `position: fixed`（`left`/`right: 0`、`margin: 0`）。`assets/section_breadcrumb.js` 建立列時就設 `position: fixed`。列印仍隱藏。`tests/test_reading_chrome.py` 鎖定注入腳本含 `position: fixed`、不含 `position: sticky`。
+- **驗證**：`QT_QPA_PLATFORM=offscreen RUN_WEBENGINE_TESTS=1 pytest tests/test_renderer_switching.py::test_real_warm_switch_never_loads_placeholder_or_reparses_and_restores_scroll tests/test_release_validation.py::test_long_image_keyboard_scroll_and_escape_return_to_same_reading_position` → 2 passed。
+**→ 下一棒**：等 CI 的 renderer WebEngine 工作重跑。
+
+### 2026-12-22 01:40 — Phase 4 Wave 4.1C 介面、快捷導覽與專注閱讀〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `assets/reading_media.js` 與 `app/session_state.py`。
+- 標題跳轉：`app/heading_jump.py` 的 `HeadingJumpDialog`／`filter_headings`，`app/reading_navigation.py:17` `show_heading_jump` 交給既有 `MainWindow._scroll_to_anchor`。快捷鍵 `Ctrl+Shift+O` 在 `app/shortcuts.py:43`，選單在 `app/menu_flow.py:156`，視窗只轉呼叫 `app/window.py:988`。
+- 大綱：`app/toc.py:54` `visible_entry_indexes` 在篩選時保留上層標題，摺疊狀態於清空篩選後恢復。`TocView` 加上篩選框、全部展開／全部摺疊與摺疊標記。
+- 麵包屑與閱讀段落聚焦：`assets/section_breadcrumb.css`／`.js`、`assets/reading_focus.css`／`.js`，由 `app/reading_chrome.py:72` `boot_script` 注入。`app/renderer.py:1673` `set_reading_focus` 只改目前預覽，不寫工作階段。閱讀段落聚焦後來改綁 `Ctrl+Alt+G`，與朗讀的 `Ctrl+Alt+R`、隱藏介面的 `Ctrl+Alt+F` 分開（`app/shortcuts.py`、`app/window.py:995`）。
+- 劃詞查詢：`app/selection_lookup.py:56` `is_safe_https_url` 只放行字面 `https://`。預覽、編輯器、PDF 右鍵選單在「翻譯選取內容」之後加上查字典、維基百科、外部搜尋。
+- **驗證**（Linux／Python 3.12.3，PySide6 6.12.1，offscreen）：`pytest tests/test_toc.py tests/test_heading_jump.py tests/test_reading_chrome.py tests/test_selection_lookup.py tests/test_reading_navigation.py tests/test_shortcuts.py tests/test_menu_flow.py` → 33 passed。`ruff check` 上述新模組通過。`node --check` 注入腳本語法通過。全套 pytest 在此 Linux 環境另有既有的 Windows 路徑／Qt xcb 子程序失敗，與這次改動的檔案無關。
+**→ 下一棒**：無，待 CI 與使用者審閱；不要合併。
 
 ### 2026-12-22 09:55 — 併入 Wave 4.1A 並擋下書籤的 UNC／裝置路徑〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）

@@ -990,6 +990,16 @@ class MainWindow(QMainWindow):
     def _toggle_focus_workspace(self):
         self._workspace_controls.toggle_focus()
 
+    def _show_heading_jump(self, _checked=None):
+        from .reading_navigation import show_heading_jump
+
+        show_heading_jump(self)
+
+    def _toggle_reading_focus(self, checked=None):
+        from .reading_navigation import toggle_reading_focus
+
+        toggle_reading_focus(self, checked)
+
     def _show_writing_outline(self):
         if not self._edit_mode or self._active_edit_backend == edit_backend.WYSIWYG_BACKEND:
             self.statusBar().showMessage("請切換到 Markdown 寫作後使用大綱編輯。", 4000)

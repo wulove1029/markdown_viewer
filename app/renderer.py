@@ -798,6 +798,7 @@ class RendererView(QWebEngineView):
         assets = Path(__file__).resolve().parent.parent / "assets"
         self._reading_logic_js = (assets / "reading_logic.js").read_text(encoding="utf-8")
         self._reading_media_js = (assets / "reading_media.js").read_text(encoding="utf-8")
+        self._reading_focus_enabled = False
         self._inline_edit_enabled = True
         # v2 "click to edit": off by default so a RendererView the window never
         # explicitly opts in (e.g. the split-mode preview pane) never arms the
@@ -1183,6 +1184,9 @@ class RendererView(QWebEngineView):
                     self.translate_requested.emit(text)
                 )
             )
+            from .selection_lookup import append_lookup_actions
+
+            append_lookup_actions(menu, selection)
         if not menu.actions():
             return
         menu.exec(event.globalPos())
@@ -1695,6 +1699,10 @@ class RendererView(QWebEngineView):
             # Live/split previews deliberately skip annotation and inline-edit
             # scripts, but their WebEngine focus widget still swallows Escape.
             # Install only the tiny unhandled-key bridge on those pages.
+            chrome = ""
+            # Live preview has no file path. PDF and other viewers stay untouched.
+            if not self._current_path:
+                chrome = "\n" + self._reading_chrome_script()
             _run_page_javascript(self,
                 watch
                 + "\nwindow.__mdSearchEscapeGeneration = %d;\n"
@@ -1703,6 +1711,7 @@ class RendererView(QWebEngineView):
                 + "\n"
                 + _UNHANDLED_ESCAPE_JS
                 + "\n" + compose_interaction_js(self._reading_logic_js, self._reading_media_js)
+                + chrome
             )
             return
         boot = ("window.mdCode && window.mdCode.ensureAll();" if self._annot_json != "[]" else "")
@@ -1736,8 +1745,24 @@ class RendererView(QWebEngineView):
             + "window.__mdSearchEscapeGeneration = %d;\n"
             % self._search_escape_generation
             + boot
+            + "\n"
+            + self._reading_chrome_script()
             + "\n})();"
         )
+
+    def set_reading_focus(self, enabled: bool) -> None:
+        """Highlight the paragraph near the reading viewport. Not persisted."""
+        self._reading_focus_enabled = bool(enabled)
+        if getattr(self, "_inactive", False):
+            return
+        from .reading_chrome import apply_focus_script
+
+        _run_page_javascript(self, apply_focus_script(self._reading_focus_enabled))
+
+    def _reading_chrome_script(self) -> str:
+        from .reading_chrome import boot_script
+
+        return boot_script(bool(getattr(self, "_reading_focus_enabled", False)))
 
     def set_search_escape_generation(self, generation: int):
         """Arm unhandled-Escape reports for the current search generation."""

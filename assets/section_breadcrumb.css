@@ -1,0 +1,79 @@
+/* Chapter path pinned to the viewport. Fixed, not in-flow sticky: inserting
+   the bar must not change scrollHeight or scroll anchoring, or restored
+   reading positions shift by the bar's height. */
+#md-section-breadcrumb {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin: 0;
+  padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #273343;
+  border-bottom: 1px solid #e0e4ea;
+  font: 13px/1.4 "Segoe UI", "Microsoft JhengHei UI", "Noto Sans TC", sans-serif;
+  user-select: none;
+}
+html.theme-light #md-section-breadcrumb,
+body.theme-light #md-section-breadcrumb {
+  background: rgba(255, 255, 255, 0.94);
+  color: #273343;
+  border-bottom-color: #e0e4ea;
+}
+html.theme-dark #md-section-breadcrumb,
+body.theme-dark #md-section-breadcrumb {
+  background: rgba(25, 30, 38, 0.94);
+  color: #e1e7ef;
+  border-bottom-color: #343e4d;
+}
+#md-section-breadcrumb[hidden] {
+  display: none !important;
+}
+#md-section-breadcrumb .md-bc-item {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#md-section-breadcrumb .md-bc-item:hover,
+#md-section-breadcrumb .md-bc-item:focus {
+  color: #456b9e;
+  text-decoration: underline;
+}
+html.theme-dark #md-section-breadcrumb .md-bc-item:hover,
+html.theme-dark #md-section-breadcrumb .md-bc-item:focus,
+body.theme-dark #md-section-breadcrumb .md-bc-item:hover,
+body.theme-dark #md-section-breadcrumb .md-bc-item:focus {
+  color: #8fb4ff;
+}
+#md-section-breadcrumb .md-bc-sep {
+  opacity: 0.6;
+}
+html.md-has-breadcrumb h1[id],
+html.md-has-breadcrumb h2[id],
+html.md-has-breadcrumb h3[id],
+html.md-has-breadcrumb h4[id],
+html.md-has-breadcrumb h5[id],
+html.md-has-breadcrumb h6[id] {
+  scroll-margin-top: 52px;
+}
+@media print {
+  #md-section-breadcrumb {
+    display: none !important;
+  }
+  html.md-has-breadcrumb h1[id],
+  html.md-has-breadcrumb h2[id],
+  html.md-has-breadcrumb h3[id],
+  html.md-has-breadcrumb h4[id],
+  html.md-has-breadcrumb h5[id],
+  html.md-has-breadcrumb h6[id] {
+    scroll-margin-top: 0;
+  }
+}
