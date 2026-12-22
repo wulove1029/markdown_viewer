@@ -120,6 +120,17 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 01:29 — Phase 4 Wave 4.1B：閱讀位置、時間、歷史與書籤〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `app/toc.py` 與 `assets/reading_media.js`，也未另建可寫 `QTextDocument`。
+- 閱讀位置：`app/reading_position.py:94` 以 `markdown_reading_positions` 存入 `QSettings`（上限 200、壞資料略過）。`app/session_state.py:470` 在視窗建立時綁到 renderer；`app/renderer.py:960` 沿用既有文件簽章，`app/renderer.py:1400` 在沒有分頁捲動值時還原錨點與捲動位置。關閉最後一個分頁時 `show_empty` 會先記住位置。
+- 閱讀時間：`app/reading_time.py:44` 以 CJK 400 字／分鐘、英文 200 詞／分鐘估算，並去掉 front matter、圍欄程式碼與網址。`app/reading_tools.py:219` 把「約 N 分鐘 · 剩餘…」接在「閱讀 xx% · 章節」之後；有開啟中的 `QTextDocument` 時只讀它的文字。
+- 歷史：`app/navigation_history.py:49` 負責後退／前進、截斷 forward、略過連續相同位置。`app/window.py:6215` 在檔案切換、Wiki 連結與章節跳轉前薄轉呼叫。`Alt+Left`／`Alt+Right` 登記在 `app/shortcuts.py:44`（與 `Alt+Backspace` 不重疊），檢視選單有對應項目。
+- 書籤：`app/reading_bookmarks.py` 以 Sioyek／Okular 風格保存名稱、檔案、捲動或頁碼與錨點；閱讀工具「書籤」分頁可新增、重新命名、刪除與跳轉。重新命名搬移時，位置與書籤路徑跟著 `app/session_state.py` 的搬移交易走。
+- **驗證**（Linux／Python 3.12.3；專案與 CI 目標為 3.13）：`ruff check .` 通過。`mypy --platform win32` → 32 source files, no issues。`pytest tests/test_reading_session.py tests/test_window_integration.py tests/test_session_restore.py tests/test_accessibility.py` → 227 passed, 1 skipped。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱；不要自行合併。
+
 ### 2026-12-21 19:30 — 隔離 bump_version 測試的 tag 環境並準備 v1.41.2〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
