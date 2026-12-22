@@ -11,8 +11,6 @@ from pathlib import Path
 
 import pytest
 
-pymupdf = pytest.importorskip("pymupdf")
-
 import app.window as window_mod
 from app.pdf_embedded_annotations import (
     EmbeddedAnnotation,
@@ -20,58 +18,56 @@ from app.pdf_embedded_annotations import (
 )
 from app.pdf_embedded_annotations_panel import PdfEmbeddedAnnotationsPanel
 from app.pdf_view import PdfView
+from tests.pdf_fixtures import write_pdf
 
 # --------------------------------------------------------------------------
 # Fixture PDFs
 # --------------------------------------------------------------------------
 
 def _make_annotated_pdf(path: Path) -> None:
-    doc = pymupdf.open()
-    page = doc.new_page()
-    page.insert_text((50, 50), "Hello World Highlight Test")
-
-    text_annot = page.add_text_annot((400, 50), "A sticky note")
-    text_annot.set_info(title="Alice")
-    text_annot.update()
-
-    highlight = page.add_highlight_annot(pymupdf.Rect(50, 45, 250, 60))
-    highlight.set_info(title="Bob")
-    highlight.set_colors(stroke=(1, 1, 0))
-    highlight.update()
-
-    free_text = page.add_freetext_annot(
-        pymupdf.Rect(50, 100, 250, 130), "A free text comment", fontsize=12
+    write_pdf(
+        path,
+        texts=[(0, 50, 50, "Hello World Highlight Test", 11)],
+        annots=[
+            {
+                "subtype": "Text",
+                "rect": (400, 50, 420, 70),
+                "contents": "A sticky note",
+                "author": "Alice",
+            },
+            {
+                "subtype": "Highlight",
+                "rect": (50, 45, 250, 60),
+                "quad": (50, 45, 250, 60),
+                "author": "Bob",
+                "color": (1, 1, 0),
+            },
+            {
+                "subtype": "FreeText",
+                "rect": (50, 100, 250, 130),
+                "contents": "A free text comment",
+                "author": "Carol",
+            },
+        ],
     )
-    free_text.set_info(title="Carol")
-    free_text.update()
-
-    doc.save(str(path))
-    doc.close()
 
 
 def _make_empty_content_highlight_pdf(path: Path) -> None:
     """A Highlight annotation with no note text, over real page text."""
-    doc = pymupdf.open()
-    page = doc.new_page()
-    page.insert_text((50, 50), "Underlying highlighted text")
-    highlight = page.add_highlight_annot(pymupdf.Rect(48, 40, 260, 62))
-    highlight.update()
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        texts=[(0, 50, 50, "Underlying highlighted text", 11)],
+        annots=[{"subtype": "Highlight", "rect": (48, 40, 260, 62), "quad": (48, 40, 260, 62)}],
+    )
 
 
 def _make_encrypted_pdf(path: Path, password: str = "secret123") -> None:
-    doc = pymupdf.open()
-    page = doc.new_page()
-    page.insert_text((50, 50), "Encrypted content")
-    doc.save(
-        str(path),
-        encryption=pymupdf.PDF_ENCRYPT_AES_256,
-        user_pw=password,
-        owner_pw="owner-" + password,
-        permissions=int(pymupdf.PDF_PERM_ACCESSIBILITY | pymupdf.PDF_PERM_PRINT),
+    write_pdf(
+        path,
+        texts=[(0, 50, 50, "Encrypted content", 11)],
+        password=password,
+        owner_password="owner-" + password,
     )
-    doc.close()
 
 
 # --------------------------------------------------------------------------
@@ -116,14 +112,16 @@ def test_highlight_with_no_note_pulls_underlying_text(tmp_path):
 def test_popup_is_not_double_listed(tmp_path):
     """A Text annotation's auto-created Popup must never appear as its own entry."""
     path = tmp_path / "popup.pdf"
-    doc = pymupdf.open()
-    page = doc.new_page()
-    annot = page.add_text_annot((50, 50), "Parented note content")
-    annot.set_info(title="Dave")
-    assert annot.has_popup
-    annot.update()
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        annots=[{
+            "subtype": "Text",
+            "rect": (50, 50, 70, 70),
+            "contents": "Parented note content",
+            "author": "Dave",
+            "popup_rect": (80, 50, 200, 120),
+        }],
+    )
 
     entries = extract_embedded_annotations(path)
     matches = [e for e in entries if e.content == "Parented note content"]
@@ -135,13 +133,16 @@ def test_popup_is_not_double_listed(tmp_path):
 
 def test_multi_page_annotations_report_correct_page_numbers(tmp_path):
     path = tmp_path / "multipage.pdf"
-    doc = pymupdf.open()
-    doc.new_page()
-    page2 = doc.new_page()
-    a = page2.add_text_annot((10, 10), "on page two")
-    a.update()
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        pages=2,
+        annots=[{
+            "subtype": "Text",
+            "page": 1,
+            "rect": (10, 10, 30, 30),
+            "contents": "on page two",
+        }],
+    )
 
     entries = extract_embedded_annotations(path)
     assert len(entries) == 1
@@ -157,18 +158,12 @@ def test_encrypted_pdf_without_password_is_empty_not_a_crash(tmp_path):
 
 def test_encrypted_pdf_with_correct_password_extracts(tmp_path):
     path = tmp_path / "enc2.pdf"
-    doc = pymupdf.open()
-    page = doc.new_page()
-    a = page.add_text_annot((10, 10), "secret note")
-    a.update()
-    doc.save(
-        str(path),
-        encryption=pymupdf.PDF_ENCRYPT_AES_256,
-        user_pw="pw123",
-        owner_pw="owner-pw123",
-        permissions=int(pymupdf.PDF_PERM_ACCESSIBILITY | pymupdf.PDF_PERM_PRINT),
+    write_pdf(
+        path,
+        annots=[{"subtype": "Text", "rect": (10, 10, 30, 30), "contents": "secret note"}],
+        password="pw123",
+        owner_password="owner-pw123",
     )
-    doc.close()
 
     entries = extract_embedded_annotations(path, password="pw123")
     assert len(entries) == 1
@@ -195,10 +190,10 @@ def test_none_path_is_empty():
     assert extract_embedded_annotations(None) == []
 
 
-def test_pymupdf_unavailable_degrades_to_empty(tmp_path, monkeypatch):
+def test_pdf_engine_unavailable_degrades_to_empty(tmp_path, monkeypatch):
     import app.pdf_embedded_annotations as mod
 
-    monkeypatch.setattr(mod, "_pymupdf", lambda: None)
+    monkeypatch.setattr(mod, "open_reader", lambda *args, **kwargs: None)
     path = tmp_path / "whatever.pdf"
     path.write_bytes(b"%PDF-1.4")
     assert mod.extract_embedded_annotations(path) == []
@@ -218,12 +213,10 @@ def annotated_pdf(tmp_path):
 @pytest.fixture
 def other_pdf(tmp_path):
     path = tmp_path / "other.pdf"
-    doc = pymupdf.open()
-    page = doc.new_page()
-    a = page.add_text_annot((10, 10), "other doc note")
-    a.update()
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        annots=[{"subtype": "Text", "rect": (10, 10, 30, 30), "contents": "other doc note"}],
+    )
     return path
 
 
@@ -341,11 +334,6 @@ def test_embedded_annotation_tasks_are_released_after_every_ending(
         def run(self):
             self.release.wait(5)
 
-    class BrokenPdf:
-        @staticmethod
-        def open(*_args, **_kwargs):
-            raise RuntimeError("corrupt file")
-
     monkeypatch.setattr(pdf_view, "_PdfEmbeddedAnnotationsTask", TrackedTask)
     pool = QThreadPool()  # a real pool: the leak was in QThreadPool.start()
     pool.setMaxThreadCount(1)
@@ -373,7 +361,11 @@ def test_embedded_annotation_tasks_are_released_after_every_ending(
             assert view.load(annotated_pdf) is True  # cancels the queued read
             release.set()
             settle()
-        monkeypatch.setattr(pdf_embedded_annotations, "_pymupdf", lambda: BrokenPdf)
+        monkeypatch.setattr(
+            pdf_embedded_annotations,
+            "open_reader",
+            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("corrupt file")),
+        )
         for _ in range(5):
             request()  # extraction fails and degrades to an empty list
             settle()
@@ -591,32 +583,50 @@ requires_real_pdf = pytest.mark.skipif(
 
 def _make_threaded_pdf(path: Path) -> None:
     """A highlight with a Text *reply* attached through /IRT, as Acrobat writes."""
-    doc = pymupdf.open()
-    page = doc.new_page()
-    page.insert_text((50, 50), "Underlying highlighted text")
-    highlight = page.add_highlight_annot(pymupdf.Rect(48, 40, 260, 62))
-    highlight.set_info(title="USER01", subject="螢光標示")
-    highlight.set_colors(stroke=(1.0, 0.384, 0.0))
-    highlight.set_opacity(0.4)
-    highlight.update()
-    reply = page.add_text_annot((48, 40), "測試用")
-    reply.set_info(title="USER01", subject="註解")
-    reply.update()
-    doc.xref_set_key(reply.xref, "IRT", f"{highlight.xref} 0 R")
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        texts=[(0, 50, 50, "Underlying highlighted text", 11)],
+        annots=[
+            {
+                "subtype": "Highlight",
+                "rect": (48, 40, 260, 62),
+                "quad": (48, 40, 260, 62),
+                "author": "USER01",
+                "subject": "螢光標示",
+                "color": (1.0, 0.384, 0.0),
+                "opacity": 0.4,
+            },
+            {
+                "subtype": "Text",
+                "rect": (48, 40, 68, 60),
+                "contents": "測試用",
+                "author": "USER01",
+                "subject": "註解",
+                "irt": 0,
+            },
+        ],
+    )
 
 
 def _make_shapes_pdf(path: Path) -> None:
-    doc = pymupdf.open()
-    page = doc.new_page()
-    page.add_rect_annot(pymupdf.Rect(40, 40, 140, 90)).update()
-    page.add_circle_annot(pymupdf.Rect(160, 40, 260, 90)).update()
-    page.add_line_annot((40, 120), (240, 160)).update()
-    page.add_polygon_annot([(40, 200), (140, 200), (90, 260)]).update()
-    page.add_ink_annot([[(40, 300), (80, 320), (120, 300)]]).update()
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        annots=[
+            {"subtype": "Square", "rect": (40, 40, 140, 90)},
+            {"subtype": "Circle", "rect": (160, 40, 260, 90)},
+            {"subtype": "Line", "rect": (40, 120, 240, 160), "line": (40, 120, 240, 160)},
+            {
+                "subtype": "Polygon",
+                "rect": (40, 200, 140, 260),
+                "vertices": [(40, 200), (140, 200), (90, 260)],
+            },
+            {
+                "subtype": "Ink",
+                "rect": (40, 300, 120, 320),
+                "ink": [[(40, 300), (80, 320), (120, 300)]],
+            },
+        ],
+    )
 
 
 @pytest.fixture
@@ -647,14 +657,16 @@ def test_threads_group_replies_under_their_parent(threaded_pdf):
 
 def test_a_reply_whose_parent_is_missing_is_promoted_to_top_level(tmp_path):
     """A dangling /IRT must not make an annotation disappear from the list."""
-    doc = pymupdf.open()
-    page = doc.new_page()
-    annot = page.add_text_annot((50, 50), "orphan reply")
-    annot.update()
-    doc.xref_set_key(annot.xref, "IRT", "9999 0 R")
     path = tmp_path / "orphan.pdf"
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        annots=[{
+            "subtype": "Text",
+            "rect": (50, 50, 70, 70),
+            "contents": "orphan reply",
+            "irt_missing": 9999,
+        }],
+    )
     entries = extract_embedded_annotations(path)
     assert len(entries) == 1
     assert entries[0].in_reply_to is None
@@ -693,37 +705,32 @@ def test_shape_annotations_expose_vertices_and_ink_paths(tmp_path):
 
 def test_rich_text_is_used_when_contents_is_empty(tmp_path):
     """Acrobat sometimes leaves /Contents empty and keeps the text in /RC."""
-    doc = pymupdf.open()
-    page = doc.new_page()
-    annot = page.add_text_annot((50, 50), "")
-    annot.update()
-    doc.xref_set_key(
-        annot.xref,
-        "RC",
-        "(<body><p><span>rich &amp; only</span></p></body>)",
-    )
     path = tmp_path / "rc.pdf"
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        annots=[{
+            "subtype": "Text",
+            "rect": (50, 50, 70, 70),
+            "contents": "",
+            "rc": "<body><p><span>rich &amp; only</span></p></body>",
+        }],
+    )
     entry = extract_embedded_annotations(path)[0]
     assert entry.content == "rich & only"
 
 
 def test_popup_contents_is_used_as_a_last_resort(tmp_path):
-    doc = pymupdf.open()
-    page = doc.new_page()
-    annot = page.add_text_annot((50, 50), "")
-    annot.update()
-    popup_xref = doc.get_new_xref()
-    doc.update_object(
-        popup_xref,
-        f"<</Type/Annot/Subtype/Popup/Parent {annot.xref} 0 R"
-        "/Rect[0 0 10 10]/Contents(from the popup)>>",
-    )
-    doc.xref_set_key(annot.xref, "Popup", f"{popup_xref} 0 R")
     path = tmp_path / "popup.pdf"
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        annots=[{
+            "subtype": "Text",
+            "rect": (50, 50, 70, 70),
+            "contents": "",
+            "popup_rect": (0, 0, 10, 10),
+            "popup_contents": "from the popup",
+        }],
+    )
     entry = extract_embedded_annotations(path)[0]
     assert entry.content == "from the popup"
 
@@ -1066,16 +1073,19 @@ def test_card_header_and_body_fall_back_to_the_marked_passage():
 # --------------------------------------------------------------------------
 
 def _make_open_popup_pdf(path: Path, *, is_open: bool) -> None:
-    doc = pymupdf.open()
-    page = doc.new_page()
-    page.insert_text((50, 50), "Underlying highlighted text")
-    highlight = page.add_highlight_annot(pymupdf.Rect(48, 40, 260, 62))
-    highlight.set_info(title="USER01", content="測試用")
-    highlight.set_popup(pymupdf.Rect(300, 40, 480, 140))
-    highlight.update()
-    doc.xref_set_key(highlight.popup_xref, "Open", "true" if is_open else "false")
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        texts=[(0, 50, 50, "Underlying highlighted text", 11)],
+        annots=[{
+            "subtype": "Highlight",
+            "rect": (48, 40, 260, 62),
+            "quad": (48, 40, 260, 62),
+            "author": "USER01",
+            "contents": "測試用",
+            "popup_rect": (300, 40, 480, 140),
+            "popup_open": is_open,
+        }],
+    )
 
 
 def test_popup_open_and_rect_are_extracted(tmp_path):
@@ -1312,15 +1322,7 @@ def test_read_only_and_missing_and_encrypted_files_are_refused(tmp_path, threade
         os.chmod(read_only, stat.S_IWRITE | stat.S_IREAD)
 
     encrypted = tmp_path / "locked.pdf"
-    doc = pymupdf.open()
-    doc.new_page()
-    doc.save(
-        str(encrypted),
-        encryption=pymupdf.PDF_ENCRYPT_AES_256,
-        owner_pw="owner",
-        user_pw="user",
-    )
-    doc.close()
+    write_pdf(encrypted, password="user", owner_password="owner")
     assert "加密" in writer.writable_reason(encrypted)
 
 
@@ -1717,7 +1719,7 @@ def test_every_write_keeps_its_own_backup_copy(threaded_pdf):
     assert len({c.read_bytes() for c in after}) > 1
 
 
-def test_pymupdf_failures_never_escape_as_raw_exceptions(threaded_pdf, monkeypatch):
+def test_pdf_engine_failures_never_escape_as_raw_exceptions(threaded_pdf, monkeypatch):
     parent = next(
         e for e in extract_embedded_annotations(threaded_pdf) if e.kind == "Highlight"
     )
@@ -1741,7 +1743,7 @@ def test_a_locked_file_says_so_instead_of_blaming_the_pdf(threaded_pdf, monkeypa
     def refuse(*_args, **_kwargs):
         raise locked
 
-    monkeypatch.setattr(writer._pymupdf(), "open", refuse)
+    monkeypatch.setattr(writer, "PdfReader", refuse)
     assert writer.writable_reason(threaded_pdf) == writer.LOCKED_MESSAGE
 
     parse_failure = RuntimeError("cannot recognize file format")
@@ -1749,7 +1751,7 @@ def test_a_locked_file_says_so_instead_of_blaming_the_pdf(threaded_pdf, monkeypa
     def broken(*_args, **_kwargs):
         raise parse_failure
 
-    monkeypatch.setattr(writer._pymupdf(), "open", broken)
+    monkeypatch.setattr(writer, "PdfReader", broken)
     assert "無法讀取此 PDF" in writer.writable_reason(threaded_pdf)
 
 
@@ -1761,7 +1763,7 @@ def test_a_locked_save_reports_the_lock(threaded_pdf, monkeypatch):
     def refuse(self, *_args, **_kwargs):
         raise PermissionError(13, "the file is open in another program")
 
-    monkeypatch.setattr(pymupdf.Document, "save", refuse)
+    monkeypatch.setattr(writer, "_save_incremental", refuse)
     with pytest.raises(AnnotationWriteError, match=writer.LOCKED_MESSAGE):
         writer.add_reply(threaded_pdf, parent.xref, "text", AUTHOR)
 

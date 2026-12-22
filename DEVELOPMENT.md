@@ -46,7 +46,8 @@ markdown-it-py>=3.0
 mdit_py_plugins>=0.4
 linkify-it-py>=2.0
 Pygments>=2.17
-PyMuPDF>=1.24
+pypdfium2>=4.30
+pypdf>=5.0
 python-pptx>=1.0
 python-docx>=1.1
 ```
@@ -173,7 +174,7 @@ tag 推上去後，GitHub Actions 會在 `windows-latest` 上自動執行：
 | 啟動與視窗 | `main.py`：日誌、URL scheme、單一實例 IPC；`app/window.py`：Qt 組裝、分頁與編輯協調 |
 | 編輯與渲染 | `app/editor.py`、`renderer.py`、`render_service.py`、`md_converter.py`：來源編輯、背景解析與預覽；`wysiwyg_view.py`：Office 影子文件橋接 |
 | 分頁與復原 | `app/tab_state.py`、`session_state.py`、`recovery.py`、`recovery_browser.py`；編輯唯一真值仍為分頁的 `QTextDocument` |
-| PDF | `app/pdf_flow.py` 協調；`pdf_view.py` 閱讀與畫布；`pdf_notes.py`／`pdf_highlights.py` sidecar；`pdf_annotation_writer.py` 內嵌註解；`pymupdf_loader.py` 共用延遲載入 |
+| PDF | `app/pdf_flow.py` 協調；`pdf_view.py` 閱讀與畫布；`pdf_notes.py`／`pdf_highlights.py` sidecar；`pdf_annotation_writer.py` 內嵌註解；`pdf_engine.py`／`pdf_structure.py` 以 pypdfium2 與 pypdf 處理目錄、文字與結構 |
 | 文件庫與連結 | `app/document_libraries.py`、`file_browser.py`、`global_search.py`、`links.py`、`graph_model.py`／`graph_view.py`；`file_ops.py` 與 `backlink_rename.py` 負責搬移／改名交易 |
 | 標籤與屬性 | `app/tag_flow.py`、`tag_index.py`、`doc_tags.py`；`frontmatter_properties.py`／`properties_panel.py` 保守修改 YAML 屬性 |
 | 工具流程 | `app/translation_flow.py`、`export_actions.py`、`update_flow.py`；沿用自由函式接收視窗的模式，公開 property 提供共用狀態 |

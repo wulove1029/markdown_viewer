@@ -29,9 +29,8 @@ def baseline(name):
 
 
 def main():
-    import pymupdf
-
     from app import file_browser, pdf_view
+    from tests.pdf_fixtures import write_pdf
     app = QApplication([])
     report = {"scope": "synthetic component load/application; excludes first paint"}
     with tempfile.TemporaryDirectory(prefix="mdv-layout-") as folder:
@@ -62,11 +61,15 @@ def main():
             for count in (10, 100, 750, 3000):
                 path = root / f"{count}.pdf"
                 if not path.exists():
-                    document = pymupdf.open()
+                    from pypdf import PdfReader, PdfWriter
+
+                    writer = PdfWriter()
                     for i in range(count):
-                        document.new_page(width=595 if i % 2 else 842, height=842)
-                    document.save(path)
-                    document.close()
+                        tmp = path.with_suffix(f".{i}.pdf")
+                        write_pdf(tmp, width=595 if i % 2 else 842, height=842)
+                        writer.append(PdfReader(str(tmp)))
+                    with path.open("wb") as handle:
+                        writer.write(handle)
                 viewer = pdf.PdfView()
                 report[f"{label}_pdf_{count}_load"] = measure(lambda: viewer.load(path), 30)
                 shiboken6.delete(viewer)

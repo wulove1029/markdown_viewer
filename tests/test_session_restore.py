@@ -214,16 +214,13 @@ def test_renamed_background_tab_is_saved_without_switching_tabs(
 def test_pdf_reopen_restores_each_page_including_first_page(
     make_workspace_window, tmp_path, monkeypatch, qapp
 ):
-    pymupdf = pytest.importorskip("pymupdf")
     from app.pdf_view import PdfView
+    from tests.pdf_fixtures import write_blank_pages
 
     monkeypatch.setattr(window_mod, "PdfView", PdfView)
     files = [tmp_path / f"pages-{i}.pdf" for i in range(3)]
     for index, path in enumerate(files):
-        with pymupdf.open() as doc:
-            for _ in range(5 - index):
-                doc.new_page()
-            doc.save(path)
+        write_blank_pages(path, pages=5 - index)
     window = make_workspace_window()
     window.resize(800, 600)
     window.show()

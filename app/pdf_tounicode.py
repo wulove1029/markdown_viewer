@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from .atomic_io import atomic_write_bytes
-from .pymupdf_loader import load_pymupdf
+from .pdf_structure import open_pdf_bytes
 
 log = logging.getLogger(__name__)
 
@@ -117,12 +117,15 @@ def repair_radical_tounicode(path: str | Path) -> int:
 def repair_radical_tounicode_bytes(data: bytes) -> tuple[int, bytes]:
     """Return ``(corrected mappings, pdf bytes)``; *data* is returned unchanged
     when nothing needs fixing."""
-    if b"/ToUnicode" not in data:
+    # Do not require the literal "/ToUnicode" in the raw bytes: Chromium may
+    # hide that name inside a compressed object stream.
+    if not data.startswith(b"%PDF"):
         return 0, data
-    fitz = load_pymupdf()
-    if fitz is None:
+    try:
+        doc = open_pdf_bytes(data)
+    except Exception:
         return 0, data
-    with fitz.open(stream=data, filetype="pdf") as doc:
+    with doc:
         # An owner-password-only file opens without a password, but saving it
         # would silently drop its encryption and permission restrictions.
         if not doc.is_pdf or doc.needs_pass or doc.is_encrypted:

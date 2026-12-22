@@ -257,7 +257,6 @@ def test_large_unsaved_source_snapshot_exports_and_releases_prepared_file(
 ):
     from types import SimpleNamespace
 
-    import fitz
     from PySide6.QtGui import QColor, QImage
     from PySide6.QtWidgets import QPushButton, QWidget
 
@@ -311,9 +310,10 @@ def test_large_unsaved_source_snapshot_exports_and_releases_prepared_file(
     assert failures == [] and completed == [(owner, str(output), True)]
     assert prepared and all(thread != qapp.thread() for _, thread in prepared)
     if kind == "pdf":
-        with fitz.open(output) as pdf:
-            text = "\n".join(page.get_text() for page in pdf)
-            assert any(page.get_images() for page in pdf)
+        from tests.pdf_fixtures import pdf_has_images, pdf_text
+
+        text = pdf_text(output)
+        assert pdf_has_images(output)
     else:
         text = output.read_text("utf-8")
         assert '<base href="file:' in text and 'src="image.png"' in text

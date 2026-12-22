@@ -111,9 +111,9 @@ def test_print_restores_all_code_and_keeps_last_block(code_view, tmp_path):
     code_view.page().printToPdf(str(target))
     wait_until(lambda: bool(printed), 30)
     assert printed[-1][1]
-    import fitz
-    with fitz.open(target) as doc:
-        text = ''.join(page.get_text() for page in doc)
+    from tests.pdf_fixtures import pdf_text
+
+    text = pdf_text(target)
     assert 'UNIQUE_0' in text and 'UNIQUE_11' in text
 
 

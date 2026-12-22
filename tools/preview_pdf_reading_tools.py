@@ -15,11 +15,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import pymupdf
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QContextMenuEvent, QFontDatabase, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+
+from tests.pdf_fixtures import write_pdf
 
 
 def main():
@@ -46,23 +47,26 @@ def main():
         for name in ("msjh.ttc", "msjhbd.ttc", "segoeui.ttf"):
             QFontDatabase.addApplicationFont(str(Path("C:/Windows/Fonts") / name))
         path = root / "電路圖閱讀工具.pdf"
-        with pymupdf.open() as doc:
-            for number in range(2):
-                page = doc.new_page(width=1100, height=740)
-                page.insert_text((70, 75), f"Circuit reading tools - page {number + 1}", fontsize=28)
-                for row in range(5):
-                    y = 135 + row * 110
-                    page.draw_line((80, y), (1020, y), color=(0, 0, .65), width=2)
-                    for col in range(6):
-                        x = 150 + col * 155
-                        page.draw_rect((x, y - 20, x + 55, y + 20), color=(.8, 0, 0),
-                                       fill=(1, 1, .75), width=2)
-                        page.insert_text((x, y - 30), f"R{row * 6 + col + 1}  2.4k", fontsize=12)
-                note = page.add_text_annot((820, 80), "Check the resistor values")
-                note.set_info(title="Review")
-                note.update()
-            doc.set_metadata({"title": "Circuit reading sample", "author": "Markdown Viewer"})
-            doc.save(path)
+        texts = []
+        drawings = []
+        annots = []
+        for number in range(2):
+            texts.append((number, 70, 75, f"Circuit reading tools - page {number + 1}", 28))
+            for row in range(5):
+                y = 135 + row * 110
+                drawings.append(("line", number, 80, y, 1020, y, (0, 0, 0.65)))
+                for col in range(6):
+                    x = 150 + col * 155
+                    drawings.append(("rect", number, x, y - 20, x + 55, y + 20, (1, 1, 0.75), True))
+                    texts.append((number, x, y - 30, f"R{row * 6 + col + 1}  2.4k", 12))
+            annots.append({
+                "subtype": "Text",
+                "page": number,
+                "rect": (820, 80, 840, 100),
+                "contents": "Check the resistor values",
+                "author": "Review",
+            })
+        write_pdf(path, pages=2, width=1100, height=740, texts=texts, drawings=drawings, annots=annots)
         before = hashlib.sha256(path.read_bytes()).hexdigest()
         window = MainWindow()
         window.resize(1360, 900)

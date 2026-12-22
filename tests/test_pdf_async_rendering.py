@@ -13,11 +13,10 @@ from PySide6.QtCore import QRectF, QSizeF
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtPdf import QPdfDocument
 
-pymupdf = pytest.importorskip("pymupdf")
-
 from app.pdf_render_cache import PdfRenderMeta
 from app.pdf_render_scheduler import PdfRenderSpec
 from app.pdf_view import PdfView
+from tests.pdf_fixtures import write_pdf
 
 
 class _FakeScheduler:
@@ -78,11 +77,7 @@ class _MainDocumentRenderProbe:
 @pytest.fixture
 def one_page_pdf(tmp_path):
     path = tmp_path / "async-render.pdf"
-    document = pymupdf.open()
-    page = document.new_page(width=600, height=800)
-    page.insert_text((72, 72), "asynchronous PDF rendering")
-    document.save(str(path))
-    document.close()
+    write_pdf(path, width=600, height=800, texts=[(0, 72, 72, "asynchronous PDF rendering", 11)])
     return path
 
 

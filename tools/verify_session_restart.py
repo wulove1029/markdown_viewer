@@ -135,8 +135,9 @@ def main():
     if args.stage:
         child(args.workspace, args.stage, output)
         return
-    import pymupdf
     from PySide6.QtCore import QSettings
+
+    from tests.pdf_fixtures import write_pdf
     native = QSettings("markdown-viewer", "MarkdownViewer")
     session_keys = ("open_tabs", "active_tab", "active_tab_path", "last_file", "pdf_last_pages")
     before = {key: native.value(key) for key in session_keys}
@@ -145,12 +146,18 @@ def main():
         files = []
         for index in range(4):
             path = workspace / f"reading-{index}.pdf"
-            with pymupdf.open() as document:
-                for page_index in range(5):
-                    page = document.new_page()
-                    page.insert_text((55, 80), f"Document {index} - page {page_index + 1}", fontsize=24)
-                    page.insert_text((55, 125), "Session restore smoke", fontsize=16)
-                document.save(path)
+            write_pdf(
+                path,
+                pages=5,
+                texts=[
+                    item
+                    for page_index in range(5)
+                    for item in (
+                        (page_index, 55, 80, f"Document {index} - page {page_index + 1}", 24),
+                        (page_index, 55, 125, "Session restore smoke", 16),
+                    )
+                ],
+            )
             files.append(path)
         hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in files]
         results = []

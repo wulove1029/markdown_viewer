@@ -7,7 +7,6 @@ from html import escape
 from pathlib import Path
 from types import SimpleNamespace
 
-import fitz
 import pytest
 from PySide6.QtCore import QEventLoop, Qt, QTimer, QUrl
 from PySide6.QtTest import QTest
@@ -136,8 +135,9 @@ def test_real_reader_pdf_forces_every_graph_and_preserves_invalid_source(qapp, t
     _until(lambda: bool(finished))
     assert finished == [(str(output), True)]
     assert time.monotonic() - started < 15
-    with fitz.open(output) as pdf:
-        text = "\n".join(page.get_text() for page in pdf)
+    from tests.pdf_fixtures import pdf_text
+
+    text = pdf_text(output)
     assert "FIRSTGRAPH" in text and "LASTGRAPH" in text
     assert "THIS IS INVALID MERMAID SOURCE" in text
     assert _evaluate(view, "window.mdDiagrams.status().complete") is True
@@ -175,9 +175,10 @@ def test_source_exports_force_all_graphs_and_terminate_on_invalid_graph(
         assert text.count('data-diagram-state="ready"') == 2
         assert 'data-diagram-state="error"' in text
     else:
-        with fitz.open(output) as pdf:
-            assert pdf.page_count == 1
-            text = pdf[0].get_text()
+        from tests.pdf_fixtures import pdf_page_count, pdf_text
+
+        assert pdf_page_count(output) == 1
+        text = pdf_text(output)
     assert "FIRSTGRAPH" in text and "LASTGRAPH" in text
     assert "THIS IS INVALID MERMAID SOURCE" in text
     assert source.read_text("utf-8") == "Saved source"

@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 from tools.package_policy import (
     filter_webengine_locales,
     missing_texttospeech_binaries,
@@ -14,11 +14,16 @@ EXCLUDES = ['tkinter', 'unittest']
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=[],
+    binaries=collect_dynamic_libs('pypdfium2_raw'),
     datas=[
         ('assets', 'assets'),   # 帶入 CSS 檔案
         ('ICON/icon.ico', 'ICON'),
-    ] + collect_data_files('pptx') + collect_data_files('docx'),
+        ('EULA.txt', '.'),
+        ('THIRD_PARTY_LICENSES.txt', '.'),
+        ('licenses/LGPL-3.0.txt', 'licenses'),
+        ('licenses/GPL-3.0.txt', 'licenses'),
+    ] + collect_data_files('pptx') + collect_data_files('docx')
+      + collect_data_files('pypdfium2') + collect_data_files('pypdfium2_raw'),
     hiddenimports=[
         'app.render_service',
         'app.render_worker',
@@ -30,7 +35,9 @@ a = Analysis(
         'mdit_py_plugins.deflist',
         'mdit_py_plugins.dollarmath',
         'linkify_it',
-        'pymupdf',
+        'pypdf',
+        'pypdfium2',
+        'pypdfium2_raw',
         'pptx',
         'docx',
         'lxml.etree',

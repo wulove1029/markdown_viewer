@@ -9,8 +9,8 @@ Underline, StrikeOut, Squiggly, Square, Circle, Line, Polygon, Ink, ...). The
 PDF is opened read-only and is never modified, saved, or incrementally updated.
 
 Pure data layer: no Qt here, so it is testable without constructing a widget.
-Follows the same lazy-pymupdf-import pattern as ``pdf_view.extract_outline`` —
-importing pymupdf costs real time on cold start, so it happens on first use.
+pypdf reads the annotation dictionaries; pypdfium2 supplies the marked-up page
+text under QuadPoints.
 
 Geometry is reported in **PDF page points with a top-left origin**, the same
 convention ``pdf_highlights.Rect`` uses, so ``PdfView`` can project it with the
@@ -27,21 +27,13 @@ import html
 import logging
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
 
-from .pymupdf_loader import load_pymupdf as _pymupdf
+from .pdf_engine import open_reader, pdf_to_top_left, text_in_box
 
 logger = logging.getLogger(__name__)
 
-# PyMuPDF is optional at runtime (see pdf_view._pymupdf for the rationale).
-
-
-
-
-# Annotation subtypes worth surfacing to a reader. Popup is intentionally
-# excluded: pymupdf's ``Page.annots()`` already skips Popup/Link/Widget
-# subtypes, and a Popup's note text lives in its *parent* annotation's
-# ``info['content']`` anyway, so there is nothing extra to collect from it.
+# Annotation subtypes worth surfacing to a reader. Popup/Link/Widget are
+# excluded: a Popup's note text lives in its *parent* annotation's contents.
 TEXT_MARKUP_TYPES = {"Highlight", "Underline", "StrikeOut", "Squiggly"}
 SHAPE_TYPES = {"Square", "Circle", "Line", "Polygon", "PolyLine", "Ink"}
 _INTERESTING_TYPES = (
@@ -101,95 +93,93 @@ class EmbeddedAnnotation:
         return "" if self.content == self.marked_text else self.content
 
 
-def _rect_tuple(rect) -> tuple[float, float, float, float]:
-    return (
-        float(rect.x0),
-        float(rect.y0),
-        float(rect.x1 - rect.x0),
-        float(rect.y1 - rect.y0),
-    )
+def _page_height(page) -> float:
+    box = page.cropbox if getattr(page, "cropbox", None) is not None else page.mediabox
+    return float(box.top) - float(box.bottom)
 
 
-def _points(seq) -> list[tuple[float, float]]:
+def _rect_from_pdf(rect, page_height: float) -> tuple[float, float, float, float]:
+    values = [float(v) for v in list(rect)[:4]]
+    x0, y0, x1, y1 = min(values[0], values[2]), min(values[1], values[3]), max(
+        values[0], values[2]
+    ), max(values[1], values[3])
+    tl = pdf_to_top_left(x0, y0, x1, y1, page_height)
+    return (tl[0], tl[1], tl[2] - tl[0], tl[3] - tl[1])
+
+
+def _point_from_pdf(x: float, y: float, page_height: float) -> tuple[float, float]:
+    return (float(x), float(page_height) - float(y))
+
+
+def _quads_from_quadpoints(raw, page_height: float) -> list[tuple[float, float, float, float]]:
+    if not raw:
+        return []
     try:
-        return [(float(x), float(y)) for x, y in seq]
+        values = [float(v) for v in list(raw)]
     except (TypeError, ValueError):
         return []
-
-
-def _quads_from_vertices(vertices) -> list[tuple[float, float, float, float]]:
-    """Group a flat vertex quad-list into (x, y, w, h) boxes.
-
-    PyMuPDF reports vertices as 4 points per quad (top-left, top-right,
-    bottom-left, bottom-right), possibly several quads for a multi-line
-    selection. Any malformed/odd-length input degrades to an empty list
-    rather than raising.
-    """
-    if not vertices:
-        return []
-    points = _points(vertices)
-    if not points:
-        return []
     quads = []
-    for i in range(0, len(points) - 3, 4):
-        xs = [p[0] for p in points[i:i + 4]]
-        ys = [p[1] for p in points[i:i + 4]]
-        quads.append((min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)))
+    for i in range(0, len(values) - 7, 8):
+        xs = values[i:i + 8:2]
+        ys = values[i + 1:i + 8:2]
+        tl = pdf_to_top_left(min(xs), min(ys), max(xs), max(ys), page_height)
+        quads.append((tl[0], tl[1], tl[2] - tl[0], tl[3] - tl[1]))
     return quads
 
 
+def _pairs(raw, page_height: float) -> list[tuple[float, float]]:
+    if not raw:
+        return []
+    try:
+        values = [float(v) for v in list(raw)]
+    except (TypeError, ValueError):
+        return []
+    points = []
+    for i in range(0, len(values) - 1, 2):
+        points.append(_point_from_pdf(values[i], values[i + 1], page_height))
+    return points
+
+
 def _color_hex(annot) -> str | None:
-    try:
-        colors = annot.colors or {}
-    except Exception:
-        return None
-    stroke = colors.get("stroke") or colors.get("fill")
-    if not stroke:
+    raw = annot.get("/C")
+    if not raw:
         return None
     try:
-        r, g, b = (max(0.0, min(1.0, float(c))) for c in stroke[:3])
+        values = [float(c) for c in list(raw)]
     except (TypeError, ValueError):
         return None
+    if len(values) == 1:
+        values = values * 3
+    if len(values) < 3:
+        return None
+    r, g, b = (max(0.0, min(1.0, float(c))) for c in values[:3])
     return "#{:02x}{:02x}{:02x}".format(round(r * 255), round(g * 255), round(b * 255))
 
 
 def _opacity(annot) -> float:
-    """The annotation's /CA, clamped to 0..1; fully opaque when unset (-1)."""
     try:
-        value = float(annot.opacity)
-    except (AttributeError, TypeError, ValueError):
+        value = float(annot.get("/CA"))
+    except (TypeError, ValueError):
         return 1.0
     if value < 0.0:
         return 1.0
     return max(0.0, min(1.0, value))
 
 
-def _xref_key(doc, xref: int, key: str):
-    """Return the raw value string of a PDF object key, or '' when absent."""
+def _pdf_text(value) -> str:
+    if value is None:
+        return ""
     try:
-        kind, value = doc.xref_get_key(int(xref), key)
+        resolved = value.get_object() if hasattr(value, "get_object") else value
     except Exception:
-        return ""
-    if kind == "null":
-        return ""
-    return value or ""
-
-
-def _pdf_string(raw: str) -> str:
-    """Decode the ``xref_get_key`` form of a PDF string into plain text."""
-    text = str(raw or "").strip()
-    if text.startswith("(") and text.endswith(")"):
-        text = text[1:-1]
-    return text
+        resolved = value
+    return str(resolved or "").strip()
 
 
 def _rich_text_to_plain(raw: str) -> str:
-    """Flatten Acrobat's ``/RC`` XHTML rich-text blob into plain text."""
-    text = _pdf_string(raw)
+    text = str(raw or "").strip()
     if not text:
         return ""
-    # Paragraph/line breaks become newlines before the tags are stripped, so a
-    # multi-paragraph comment does not collapse into one run-on line.
     text = re.sub(r"(?i)<\s*/\s*p\s*>|<\s*br\s*/?\s*>", "\n", text)
     text = _TAG_RE.sub("", text)
     text = html.unescape(text)
@@ -197,167 +187,123 @@ def _rich_text_to_plain(raw: str) -> str:
     return "\n".join(line.strip() for line in text.splitlines()).strip()
 
 
-def _in_reply_to(doc, xref: int) -> int | None:
-    """Parse ``/IRT`` (an indirect reference like ``367 0 R``) into an xref."""
-    raw = str(_xref_key(doc, xref, "IRT") or "").strip()
-    match = re.match(r"^(\d+)\s+\d+\s+R$", raw)
-    if not match:
+def _indirect_id(value) -> int | None:
+    if value is None:
         return None
-    parent = int(match.group(1))
-    return parent if parent > 0 else None
-
-
-def _popup_xref(doc, xref: int) -> int | None:
-    raw = str(_xref_key(doc, xref, "Popup") or "").strip()
-    match = re.match(r"^(\d+)\s+\d+\s+R$", raw)
-    return int(match.group(1)) if match else None
-
-
-def _popup_content(doc, xref: int) -> str:
-    """Note text stored on the annotation's ``/Popup`` object, if any."""
-    popup = _popup_xref(doc, xref)
-    if popup is None:
-        return ""
-    return _pdf_string(_xref_key(doc, popup, "Contents"))
-
-
-def _popup_state(doc, page, xref: int):
-    """Return (open?, rect) for the annotation's ``/Popup`` companion.
-
-    The rect is converted into the page's top-left origin space, the same
-    convention every other geometry in this module uses, so the view can
-    project it with the ordinary page transform.
-    """
-    popup = _popup_xref(doc, xref)
-    if popup is None:
-        return False, None
-    is_open = str(_xref_key(doc, popup, "Open") or "").strip().lower() == "true"
-    raw = str(_xref_key(doc, popup, "Rect") or "").strip().strip("[]")
+    ident = getattr(value, "idnum", None)
+    if ident:
+        return int(ident)
     try:
-        x0, y0, x1, y1 = (float(v) for v in raw.split()[:4])
-    except (TypeError, ValueError):
-        return is_open, None
-    mupdf = _pymupdf()
-    if mupdf is None:
-        return is_open, None
-    try:
-        rect = mupdf.Rect(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
-        rect = rect * page.transformation_matrix
+        resolved = value.get_object() if hasattr(value, "get_object") else value
+        ident = getattr(getattr(resolved, "indirect_reference", None), "idnum", None)
+        return int(ident) if ident else None
     except Exception:
-        return is_open, None
-    return is_open, _rect_tuple(rect)
+        return None
 
 
-def _marked_text(page, annot, quads) -> str:
-    """The page text under a text-markup annotation's QuadPoints."""
-    mupdf = _pymupdf()
+def _popup_state(annot, page_height: float):
+    popup = annot.get("/Popup")
+    if popup is None:
+        return False, None, ""
+    try:
+        popup_obj = popup.get_object()
+    except Exception:
+        return False, None, ""
+    is_open = str(popup_obj.get("/Open") or "").strip().lower() in {"true", "/true"}
+    if popup_obj.get("/Open") is True:
+        is_open = True
+    contents = _pdf_text(popup_obj.get("/Contents"))
+    raw = popup_obj.get("/Rect")
+    if not raw:
+        return is_open, None, contents
+    try:
+        rect = _rect_from_pdf(raw, page_height)
+    except Exception:
+        return is_open, None, contents
+    return is_open, rect, contents
+
+
+def _marked_text(path, page_index, password, quads, rect) -> str:
     pieces: list[str] = []
     try:
-        if quads and mupdf is not None:
-            for x, y, w, h in quads:
-                # A QuadPoints box typically overshoots its line by a fraction
-                # of a point and clips the *next* line into the result, so the
-                # box is inset vertically before the text under it is read.
-                inset = min(h * 0.2, 2.0) if h > 0 else 0.0
-                chunk = page.get_textbox(
-                    mupdf.Rect(x, y + inset, x + w, y + h - inset)
-                )
-                chunk = str(chunk or "").strip()
-                if chunk:
-                    pieces.append(chunk)
-        if not pieces:
-            pieces = [str(page.get_textbox(annot.rect) or "").strip()]
+        boxes = quads or ([rect] if rect[2] > 0 and rect[3] > 0 else [])
+        for x, y, w, h in boxes:
+            inset = min(h * 0.2, 2.0) if h > 0 else 0.0
+            chunk = text_in_box(
+                path, page_index, (x, y + inset, w, max(0.0, h - 2 * inset)), password
+            )
+            chunk = str(chunk or "").strip()
+            if chunk:
+                pieces.append(chunk)
     except Exception:
         return ""
     return " ".join(p for p in pieces if p).strip()
 
 
-def _resolve_content(doc, page, annot, info, type_name, quads) -> tuple[str, str]:
-    """Return (display_content, marked_text) for one annotation.
-
-    Acrobat spreads a comment's text across several places depending on how it
-    was authored, so they are tried in order: ``/Contents``, the ``/RC``
-    rich-text blob, and finally the ``/Popup`` object's own ``/Contents``.
-    ``/Subj`` is *not* folded in here — it is Acrobat's type label ("螢光標示")
-    rather than user text, and is reported separately as ``subject``.
-    """
-    content = str(info.get("content") or "").strip()
-    xref = int(getattr(annot, "xref", 0) or 0)
-    if not content and xref:
-        content = _rich_text_to_plain(_xref_key(doc, xref, "RC"))
-    if not content and xref:
-        content = _popup_content(doc, xref).strip()
-
+def _resolve_content(path, page_index, password, annot, type_name, quads, rect, popup_contents):
+    content = _pdf_text(annot.get("/Contents"))
+    if not content:
+        content = _rich_text_to_plain(_pdf_text(annot.get("/RC")))
+    if not content:
+        content = popup_contents.strip()
     marked = ""
     if type_name in TEXT_MARKUP_TYPES:
-        marked = _marked_text(page, annot, quads)
-    # A markup annotation with no note text still has meaning: the underlying
-    # passage. Fall back to it so a reader never sees an empty entry.
+        marked = _marked_text(path, page_index, password, quads, rect)
     if not content:
         content = marked
     return content, marked
 
 
-def _extract_one_annotation(doc, page, annot) -> EmbeddedAnnotation | None:
+def _extract_one(path, password, page, page_index, annot_ref) -> EmbeddedAnnotation | None:
     try:
-        type_name = str(annot.type[1])
+        annot = annot_ref.get_object()
     except Exception:
         return None
-    if type_name not in _INTERESTING_TYPES:
+    subtype = str(annot.get("/Subtype") or "").lstrip("/")
+    if subtype not in _INTERESTING_TYPES:
         return None
-
+    page_height = _page_height(page)
     try:
-        info = annot.info or {}
-    except Exception:
-        info = {}
-    author = str(info.get("title") or "").strip()
-    modified = str(info.get("modDate") or "").strip()
-    subject = str(info.get("subject") or "").strip()
-    icon = str(info.get("name") or "").strip()
-
-    try:
-        rect = _rect_tuple(annot.rect)
+        rect = _rect_from_pdf(annot.get("/Rect") or [0, 0, 0, 0], page_height)
     except Exception:
         rect = (0.0, 0.0, 0.0, 0.0)
-
-    try:
-        raw_vertices = annot.vertices
-    except Exception:
-        raw_vertices = None
 
     quads: list[tuple[float, float, float, float]] = []
     vertices: list[tuple[float, float]] = []
     ink: list[list[tuple[float, float]]] = []
-    if type_name == "Ink":
-        # PyMuPDF reports Ink geometry as one point-list per stroke.
-        for stroke in raw_vertices or []:
-            stroke_points = _points(stroke)
+    if subtype == "Ink":
+        for stroke in annot.get("/InkList") or []:
+            stroke_points = _pairs(stroke, page_height)
             if len(stroke_points) >= 2:
                 ink.append(stroke_points)
-    elif type_name in TEXT_MARKUP_TYPES:
-        quads = _quads_from_vertices(raw_vertices)
-    elif type_name in {"Line", "Polygon", "PolyLine"}:
-        vertices = _points(raw_vertices or [])
+    elif subtype in TEXT_MARKUP_TYPES:
+        quads = _quads_from_quadpoints(annot.get("/QuadPoints"), page_height)
+    elif subtype == "Line":
+        vertices = _pairs(annot.get("/L"), page_height)
+    elif subtype in {"Polygon", "PolyLine"}:
+        vertices = _pairs(annot.get("/Vertices"), page_height)
 
-    xref = int(getattr(annot, "xref", 0) or 0)
-    content, marked = _resolve_content(doc, page, annot, info, type_name, quads)
-    popup_open, popup_rect = _popup_state(doc, page, xref) if xref else (False, None)
-
+    xref = int(getattr(annot_ref, "idnum", 0) or 0)
+    popup_open, popup_rect, popup_contents = _popup_state(annot, page_height)
+    content, marked = _resolve_content(
+        path, page_index, password, annot, subtype, quads, rect, popup_contents
+    )
+    irt = _indirect_id(annot.get("/IRT"))
     return EmbeddedAnnotation(
-        page=page.number,
-        kind=type_name,
-        author=author,
-        modified=modified,
+        page=page_index,
+        kind=subtype,
+        author=_pdf_text(annot.get("/T")),
+        modified=_pdf_text(annot.get("/M")),
         content=content,
         rect=rect,
         quads=quads,
         color=_color_hex(annot),
         xref=xref,
-        in_reply_to=_in_reply_to(doc, xref) if xref else None,
+        in_reply_to=irt if irt else None,
         opacity=_opacity(annot),
-        subject=subject,
+        subject=_pdf_text(annot.get("/Subj")),
         marked_text=marked,
-        icon=icon,
+        icon=_pdf_text(annot.get("/Name")).lstrip("/"),
         vertices=vertices,
         ink=ink,
         popup_open=popup_open,
@@ -369,26 +315,22 @@ def extract_embedded_annotations(path, password: str = "") -> list[EmbeddedAnnot
     """Return every embedded annotation in *path*, in page/document order.
 
     Never raises: an encrypted file with the wrong/no password, a corrupted or
-    non-PDF file, or pymupdf being unavailable all degrade to an empty list.
+    non-PDF file, or a missing PDF engine all degrade to an empty list.
     The file is opened read-only; nothing is ever written back to it.
     """
-    mupdf = _pymupdf()
-    if mupdf is None or not path:
+    if not path:
         return []
     results: list[EmbeddedAnnotation] = []
     try:
-        with mupdf.open(str(path)) as doc:
-            if doc.needs_pass and not doc.authenticate(password or ""):
-                return []
-            for page in doc:
-                try:
-                    annots = list(page.annots())
-                except Exception:
-                    continue
-                for annot in annots:
-                    entry = _extract_one_annotation(doc, page, annot)
-                    if entry is not None:
-                        results.append(entry)
+        reader = open_reader(path, password)
+        if reader is None:
+            return []
+        for page_index, page in enumerate(reader.pages):
+            annots = page.get("/Annots") or []
+            for annot_ref in annots:
+                entry = _extract_one(path, password, page, page_index, annot_ref)
+                if entry is not None:
+                    results.append(entry)
     except Exception:
         logger.debug(
             "Failed to extract embedded annotations from %s", path, exc_info=True
@@ -420,7 +362,7 @@ def build_annotation_threads(entries):
     entries = list(entries or [])
     by_xref = {e.xref: e for e in entries if e.xref}
     replies: dict[int, list] = {}
-    threads: list[tuple] = []
+    threads: list[EmbeddedAnnotation] = []
     for entry in entries:
         parent_xref = entry.in_reply_to
         if parent_xref is not None and parent_xref in by_xref:
@@ -434,7 +376,7 @@ def build_annotation_threads(entries):
 # Presentation helpers (plain strings, no Qt) shared by the panel and the view
 # --------------------------------------------------------------------------
 
-# Traditional-Chinese names for the annotation kinds pymupdf reports.
+# Traditional-Chinese names for the annotation kinds this reader reports.
 KIND_LABELS = {
     "Text": "便利貼",
     "Highlight": "螢光標記",

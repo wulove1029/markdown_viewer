@@ -31,13 +31,9 @@ def _east_asia_font(run):
 
 @pytest.fixture
 def png_fixture(tmp_path):
-    import pymupdf
+    from tests.pdf_fixtures import write_png
 
-    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 24))
-    pix.clear_with(210)
-    path = tmp_path / "image.png"
-    pix.save(str(path))
-    return path
+    return write_png(tmp_path / "image.png", 40, 24)
 
 
 def test_export_roundtrip_heading_table_code_chinese_and_image(tmp_path, png_fixture):
@@ -91,13 +87,9 @@ def test_table_cell_inline_formatting_is_preserved(tmp_path):
 
 
 def test_image_width_uses_pixels_and_dpi_without_upscaling(tmp_path):
-    import pymupdf
+    from tests.pdf_fixtures import write_png
 
-    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 96, 48))
-    pix.clear_with(180)
-    pix.set_dpi(96, 96)
-    small = tmp_path / "small.png"
-    pix.save(str(small))
+    small = write_png(tmp_path / "small.png", 96, 48, color=(180, 180, 180), dpi=96)
     out = tmp_path / "small.docx"
 
     export_markdown_to_docx(f"![small]({small.name})\n", out, base_dir=tmp_path)
@@ -107,13 +99,9 @@ def test_image_width_uses_pixels_and_dpi_without_upscaling(tmp_path):
 
 
 def test_large_image_clamps_to_docx_content_width(tmp_path):
-    import pymupdf
+    from tests.pdf_fixtures import write_png
 
-    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 1800, 200))
-    pix.clear_with(180)
-    pix.set_dpi(96, 96)
-    large = tmp_path / "large.png"
-    pix.save(str(large))
+    large = write_png(tmp_path / "large.png", 1800, 200, color=(180, 180, 180), dpi=96)
     out = tmp_path / "large.docx"
 
     export_markdown_to_docx(f"![large]({large.name})\n", out, base_dir=tmp_path)

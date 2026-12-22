@@ -1,0 +1,385 @@
+﻿THIRD-PARTY LICENSES
+Markdown Viewer runtime distribution
+================================================================
+This file lists third-party components that are shipped with the packaged
+application (PyInstaller --onedir output and the Windows installer). Versions
+below are taken from requirements.lock (Windows x64 / CPython 3.13),
+markdown_viewer.spec, and the files actually present under assets/.
+
+本檔列出隨包裝應用程式散布的第三方元件（PyInstaller --onedir 輸出與
+Windows 安裝程式）。版本取自 requirements.lock（Windows x64 / CPython 3.13）、
+markdown_viewer.spec，以及 assets/ 內實際存在的檔案。
+
+Build-only tools (PyInstaller, pytest, ruff, mypy) are not listed as
+runtime components. Pillow is a runtime dependency of the PDF stack
+and is listed in section 2.
+
+僅用於建置的工具（PyInstaller、pytest、ruff、mypy）不列為執行期元件。
+Pillow 是 PDF 堆疊的執行期相依套件，列於第 2 節。
+
+================================================================
+1. Qt / PySide6 / Shiboken6  —  LGPL-3.0
+================================================================
+Components:
+  PySide6 6.11.2, PySide6_Essentials 6.11.2, PySide6_Addons 6.11.2,
+  shiboken6 6.11.2
+  Qt libraries used by the app include Qt Core, GUI, Widgets, Network,
+  SVG, PDF, PDF Widgets, WebChannel, WebEngine (Chromium), and TextToSpeech.
+
+License: GNU Lesser General Public License version 3 (LGPL-3.0), with Qt
+Company licensing also offering a commercial Qt license. This distribution
+uses the LGPL option.
+
+Dynamic linking and relinking (LGPL-3.0 compliance notice):
+  The Windows package is built with PyInstaller in --onedir mode
+  (COLLECT, upx=False). PySide6 / Qt / Shiboken shared libraries are shipped
+  as separate DLL files next to MarkdownViewer.exe, not statically linked
+  into a single binary and not compressed with UPX. A recipient may replace
+  or relink those LGPL libraries with a compatible modified version, and may
+  reverse engineer the application to the extent needed to debug such
+  modifications, as required by LGPL-3.0 sections 4(d) and 4(e).
+  Corresponding Qt / PySide6 source is available from:
+    https://www.qt.io/download-open-source
+    https://download.qt.io/
+    https://pypi.org/project/PySide6/
+    https://code.qt.io/
+
+Qt WebEngine embeds Chromium. Chromium and its third-party components are
+provided under BSD-style and other permissive licenses. Chromium license
+texts are included in the Qt WebEngine resources shipped beside the
+application.
+
+Full license texts shipped with this distribution (LGPL-3.0 Section 4(b)):
+  licenses/LGPL-3.0.txt
+  licenses/GPL-3.0.txt
+LGPL-3.0 incorporates the terms of GNU GPL version 3. Both official texts
+are installed in the licenses\ directory beside the application.
+Online copies: https://www.gnu.org/licenses/lgpl-3.0.html
+               https://www.gnu.org/licenses/gpl-3.0.html
+
+本套件以 PyInstaller --onedir（COLLECT、upx=False）建置。PySide6 / Qt /
+Shiboken 以獨立 DLL 動態連結並與主程式並列，未靜態連結、未使用 UPX。
+使用者得依 LGPL-3.0 替換或重新連結相容的修改版函式庫。
+完整授權條文隨軟體安裝於 licenses\LGPL-3.0.txt 與 licenses\GPL-3.0.txt。
+
+================================================================
+2. PDF stack  —  pypdfium2 / pypdf and runtime dependencies
+================================================================
+Versions below match requirements.lock (Windows x64 / CPython 3.13)
+and the installed package metadata for those pins.
+
+  pypdfium2 5.16.0                 Apache-2.0 OR BSD-3-Clause
+  pypdfium2_raw (PDFium            BSD-3-Clause, plus PDFium bundled
+    161.0.8216.0 / pdfium.dll,       third-party licenses listed below
+    bundled with pypdfium2 5.16.0)
+  pypdf 7.4.2                      BSD-3-Clause
+  cryptography 51.0.1              Apache-2.0 OR BSD-3-Clause
+  cffi 2.1.1                       MIT-0 (MIT No Attribution)
+  pycparser 3.12                   BSD-3-Clause
+  Pillow 12.3.0                    MIT-CMU
+
+pypdfium2 5.16.0 and pypdfium2_raw
+  Homepage: https://github.com/pypdfium2-team/pypdfium2
+  Package metadata license: BSD-3-Clause, Apache-2.0, dependency licenses
+  SPDX for the Python bindings: Apache-2.0 OR BSD-3-Clause
+  Copyright: pypdfium2-team and contributors
+
+  pypdfium2 is imported at runtime for PDF rendering, word boxes,
+  geometry, and fragment rasterization. pypdfium2_raw is the companion
+  package shipped inside the pypdfium2 distribution: it contains the
+  ctypes bindings and the PDFium shared library (pdfium.dll on Windows).
+  markdown_viewer.spec collects pypdfium2 / pypdfium2_raw data files and
+  the PDFium dynamic library.
+
+  The Windows x64 wheel pypdfium2-5.16.0-py3-none-win_amd64.whl reports
+  PDFium 161.0.8216.0 (origin: sourcebuild-toolchained). PDFium is
+  Copyright 2014 The PDFium Authors and is redistributed under a
+  BSD-3-Clause license. Neither the name of Google Inc. nor the names of
+  its contributors may be used to endorse or promote products derived
+  from this software without specific prior written permission.
+
+  PDFium binary distributions must also carry the licenses of libraries
+  bundled with PDFium. The pypdfium2 5.16.0 wheel ships those notices in
+  pypdfium2-5.16.0.dist-info/licenses/BUILD_LICENSES/. Components covered
+  by that directory include:
+
+    PDFium                         BSD-3-Clause
+    pdfium-binaries                MIT (Copyright 2014-2026 Benoit Blanchon)
+    Abseil                         Apache-2.0
+    Highway                        Apache-2.0
+    dragonbox                      Apache-2.0 with LLVM Exceptions; Boost Software License 1.0
+    Anti-Grain Geometry 2.3        permissive AGG license (Maxim Shemanarev)
+    FreeType                       FreeType Project License
+                                   Portions of this software are copyright (c) The FreeType
+                                   Project (www.freetype.org). All rights reserved.
+    HarfBuzz                       Old MIT
+    ICU                            Unicode License V3
+    Little CMS                     MIT
+    libjpeg-turbo                  IJG License and BSD-3-Clause
+    OpenJPEG                       BSD-2-Clause
+    libpng                         libpng License
+    LibTIFF                        libtiff license
+    libyuv                         BSD-3-Clause
+    zlib                           zlib License
+    simdutf                        MIT
+    fast_float                     MIT
+    Brotli                         MIT
+    LLVM libc                      Apache-2.0 with LLVM Exceptions
+    V8 / XFA helpers               BSD-3-Clause, MIT, and related notices
+                                   shipped in BUILD_LICENSES/v8_xfa/
+
+  The same wheel also contains BUILD_LICENSES entries used by other
+  platforms (Android, musl, libgcc/libstdc++). The Windows package ships
+  pdfium.dll. Full PDFium and third-party license texts are the files
+  distributed with the pypdfium2 wheel under
+  pypdfium2-5.16.0.dist-info/licenses/.
+
+pypdfium2 與 pypdfium2_raw 於執行期用於 PDF 渲染、詞框、幾何與片段點陣化。
+Windows 套件隨附 pdfium.dll。pypdfium2 採 Apache-2.0 或 BSD-3-Clause；
+PDFium 採 BSD-3-Clause，並須一併保留 PDFium 所附第三方授權聲明。
+
+pypdf 7.4.2
+  License: BSD-3-Clause
+  Copyright (c) 2006-2008 Mathieu Fenniak
+  Some contributions copyright (c) 2007 Ashish Kulkarni
+  Some contributions copyright (c) 2014 Steve Witham
+  Homepage: https://github.com/py-pdf/pypdf
+  pypdf is imported at runtime for PDF outline, links, encryption, and
+  embedded annotation read/write.
+
+cryptography 51.0.1
+  License: Apache-2.0 OR BSD-3-Clause
+  Copyright: The Python Cryptographic Authority and individual contributors
+  Homepage: https://github.com/pyca/cryptography
+  This distribution may use either license option. cryptography is a
+  runtime dependency used for PDF encryption support and pulls in cffi
+  and pycparser.
+
+cffi 2.1.1
+  License-Expression metadata: MIT-0
+  LICENSE file: MIT No Attribution
+  Authors: Armin Rigo, Maciej Fijalkowski
+  Homepage: https://cffi.readthedocs.io/
+
+pycparser 3.12
+  License: BSD-3-Clause
+  Copyright (c) 2008-2027 Eli Bendersky
+  Homepage: https://github.com/eliben/pycparser
+
+Pillow 12.3.0
+  License: MIT-CMU (Historical Permission Notice and Disclaimer)
+  Copyright (c) 1997-2011 Secret Labs AB
+  Copyright (c) 1995-2011 Fredrik Lundh and contributors
+  Copyright (c) 2010 Jeffrey 'Alex' Clark and contributors
+  Homepage: https://python-pillow.github.io
+  Pillow is imported at runtime when pypdfium2 bitmaps are converted
+  through PIL (app/pdf_engine.py). Pillow wheels also bundle imaging
+  libraries under their own notices in the Pillow LICENSE file.
+
+================================================================
+3. Other runtime Python packages
+================================================================
+markdown-it-py 4.2.0          MIT
+mdit-py-plugins 0.6.1         MIT
+mdurl 0.1.2                   MIT
+linkify-it-py 2.2.0           MIT
+Pygments 2.21.0               BSD-2-Clause
+pypdfium2 5.16.0              Apache-2.0 OR BSD-3-Clause  (see section 2)
+pypdfium2_raw                 BSD-3-Clause + PDFium third-party licenses
+pypdf 7.4.2                   BSD-3-Clause
+cryptography 51.0.1           Apache-2.0 OR BSD-3-Clause
+cffi 2.1.1                    MIT-0
+pycparser 3.12                BSD-3-Clause
+Pillow 12.3.0                 MIT-CMU
+python-docx 1.2.0             MIT
+python-pptx 1.0.2             MIT
+lxml 6.1.3                    BSD-3-Clause
+XlsxWriter 3.2.9              BSD-2-Clause  (pulled in by python-pptx)
+Send2Trash 2.1.0              BSD-3-Clause
+PyYAML 6.0.3                  MIT
+psutil 7.2.2                  BSD-3-Clause
+typing_extensions 4.16.0      PSF-2.0
+
+These packages are collected by PyInstaller because they are imported by
+the application or by the Office export stack listed in
+markdown_viewer.spec (hiddenimports / collect_data_files).
+
+================================================================
+4. Vditor (Office Viewer fork)  —  MIT
+================================================================
+Location: assets/vditor/
+License file: assets/vditor/LICENSE
+Copyright (c) 2020 Weijan Chen
+The bundled tree is the offline Vditor fork shipped by Office Viewer 4.2.0
+(cweijan.vscode-office), based on upstream Vditor
+(https://github.com/Vanessa219/vditor). See assets/vditor/README.md.
+The editor bundle reports Vditor 4.0.0.
+
+Nested runtime libraries inside the Vditor tree:
+  highlight.js 11.7.0                 BSD-3-Clause
+    assets/vditor/dist/js/highlight.js/LICENSE
+  Lute (gopherjs build, Go 1.17.13)   MIT (88250/lute)
+  Mermaid 11.15.0                     MIT  (see section 5)
+  KaTeX 0.16.47 + fonts               MIT + SIL OFL 1.1 (see section 6)
+  markmap-lib / markmap-view          MIT
+  D3 7.9.0                            ISC
+  plantuml-encoder                    MIT
+  CodeMirror language packages        MIT
+  Ant Design / Material icon sets     MIT / Apache-2.0 as marked upstream
+
+================================================================
+5. Mermaid  —  MIT
+================================================================
+Version: 11.15.0
+Locations:
+  assets/mermaid.min.js
+  assets/vditor/dist/js/mermaid/mermaid.min.js
+License file: assets/mermaid.LICENSE
+Copyright (c) 2014-2022 Knut Sveidqvist
+
+The bundled Mermaid builds include DOMPurify 3.4.0, dual-licensed
+Apache-2.0 OR MPL-2.0. This distribution elects Apache-2.0.
+See assets/mermaid.LICENSE.
+
+================================================================
+6. KaTeX  —  MIT; KaTeX fonts — SIL OFL 1.1
+================================================================
+Preview / HTML export:
+  KaTeX 0.16.11
+  assets/katex/katex.min.js, katex.min.css, fonts/
+WYSIWYG editor:
+  KaTeX 0.16.47
+  assets/vditor/dist/js/katex/
+
+License file: assets/katex/LICENSE
+KaTeX software: MIT, Copyright (c) 2013-2020 Khan Academy and other
+contributors.
+KaTeX fonts: SIL Open Font License, Version 1.1.
+The fonts may be bundled with this software. They may not be sold by
+themselves. See assets/katex/LICENSE for the full OFL 1.1 text.
+
+================================================================
+7. Bundled CSS with third-party provenance
+================================================================
+assets/github.css
+  Unmodified copy of github-markdown-css (light theme), the generated
+  stylesheet that replicates GitHub Markdown appearance. Distinctive
+  markers include .markdown-body, .octicon, and .markdown-alert.
+  Upstream: https://github.com/sindresorhus/github-markdown-css
+  License: MIT, Copyright (c) Sindre Sorhus <sindresorhus@gmail.com>
+  The current renderer loads assets/obsidian-light.css; github.css is still
+  packaged because markdown_viewer.spec copies the entire assets/ tree.
+  github-markdown-css reproduces GitHub's visual design. GitHub and the
+  Octicons marks are trademarks of GitHub, Inc. Redistribution of this CSS
+  requires the MIT copyright notice above.
+
+assets/obsidian-light.css
+  Current file is the application's own token-based preview theme. The
+  filename and the 2026-05-15 initial comment "Obsidian-inspired light
+  theme" record inspiration from Obsidian, which is a trademark of
+  Dynalist Inc. The shipped CSS is not a copy of Obsidian's stylesheet.
+
+================================================================
+8. Application icon
+================================================================
+ICON/icon.png and ICON/icon.ico were redesigned in-repo on 2026-06-30.
+The current mark is a white Markdown "M" with a downward arrow on a
+gradient squircle. That "M-down" device is the widely recognized Markdown
+logo associated with Dustin Curtis / the Markdown project. Confirm
+trademark clearance before commercial sale. The previous icon (2026-05-15)
+included a Git branch mark resembling the Git logo.
+
+================================================================
+License texts (short forms)
+================================================================
+
+----- MIT License -----
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----- BSD 2-Clause -----
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.
+
+----- BSD 3-Clause -----
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.
+
+----- ISC License (D3) -----
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
+
+----- MIT No Attribution (MIT-0, cffi) -----
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+----- MIT-CMU (Pillow) -----
+Permission to use, copy, modify and distribute this software and its
+documentation for any purpose and without fee is hereby granted, provided
+that the above copyright notice appears in all copies, and that both that
+copyright notice and this permission notice appear in supporting
+documentation, and that the name of Secret Labs AB or the author not be
+used in advertising or publicity pertaining to distribution of the software
+without specific, written prior permission.
+
+SECRET LABS AB AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.
+IN NO EVENT SHALL SECRET LABS AB OR THE AUTHOR BE LIABLE FOR ANY SPECIAL,
+INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE
+OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
+Apache-2.0: https://www.apache.org/licenses/LICENSE-2.0
+Full license texts for Vditor, highlight.js, Mermaid, and KaTeX / KaTeX fonts
+are installed beside those assets. The official GNU LGPL-3.0 and GPL-3.0
+texts required by LGPL-3.0 Section 4(b) are installed at
+licenses/LGPL-3.0.txt and licenses/GPL-3.0.txt. PDFium and pypdfium2
+license texts are those shipped with the pypdfium2 wheel under
+pypdfium2-5.16.0.dist-info/licenses/.

@@ -55,15 +55,13 @@ def test_word_export_warns_when_fragments_stay_source(qapp, monkeypatch, tmp_pat
     """A Mermaid/math fragment the web engine could not render (for example a
     starved renderer on a busy machine) must never vanish without a word."""
     pytest.importorskip("docx")
-    import pymupdf
     from docx import Document
 
     from app import fragment_render
+    from tests.pdf_fixtures import write_png
 
     png = tmp_path / "fragment.png"
-    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 24))
-    pix.clear_with(210)
-    pix.save(str(png))
+    write_png(png, 40, 24)
     destination = tmp_path / "note.docx"
     window = SimpleNamespace(
         exporting=False, current_file=tmp_path / "note.md", edit_mode=False,

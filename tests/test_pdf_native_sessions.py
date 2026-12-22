@@ -4,16 +4,11 @@ import pytest
 from PySide6.QtPdf import QPdfDocument
 
 from app.pdf_view import PdfView
-
-pymupdf = pytest.importorskip("pymupdf")
+from tests.pdf_fixtures import write_pdf
 
 
 def _make_pdf(path, text="document", pages=2):
-    with pymupdf.open() as document:
-        for _ in range(pages):
-            page = document.new_page()
-            page.insert_text((50, 60), text)
-        document.save(path)
+    write_pdf(path, pages=pages, texts=[(i, 50, 60, text, 11) for i in range(pages)])
     return path
 
 
