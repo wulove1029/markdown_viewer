@@ -38,7 +38,7 @@ not present, the following core components and licenses apply:
 - markdown-it-py — MIT
 - mdit-py-plugins — MIT
 - Pygments — BSD-2-Clause
-- PyMuPDF — AGPL-3.0 (or a commercial license from Artifex)
+- pypdfium2 / pypdf / QtPdf — PDF rendering and document structure
 - python-docx — MIT
 - python-pptx — MIT
 - Pillow — HPND

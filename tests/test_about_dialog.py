@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -59,6 +58,11 @@ def test_load_licenses_falls_back_when_notice_is_absent(monkeypatch):
     assert "Vditor" in text
     assert "Mermaid" in text
     assert "KaTeX" in text
+    assert "pypdf" in text
+    assert "QtPdf" in text
+    lowered = text.lower()
+    assert ("py" + "mupdf") not in lowered
+    assert ("fi" + "tz") not in lowered
     assert FALLBACK_LICENSE_SUMMARY.strip() in text
 
 
@@ -127,7 +131,22 @@ def test_find_bundled_file_checks_repo_root():
     found = about_dialog.find_bundled_file("assets", "welcome_en.md")
     assert found is not None
     assert found.name == "welcome_en.md"
-    missing = about_dialog.find_bundled_file("THIRD_PARTY_LICENSES.txt")
-    # Parallel tracks may add the notice later; either outcome is valid.
-    if missing is not None:
-        assert Path(missing).name == "THIRD_PARTY_LICENSES.txt"
+    notice = about_dialog.find_bundled_file("THIRD_PARTY_LICENSES.txt")
+    assert notice is not None
+    assert notice.name == "THIRD_PARTY_LICENSES.txt"
+    assert notice.is_file()
+
+
+def test_about_dialog_loads_real_third_party_licenses(qapp):
+    text, from_file = load_third_party_licenses()
+    assert from_file is True
+    assert "THIRD-PARTY LICENSES" in text
+    assert "pypdfium2" in text
+    assert "pypdf" in text
+    lowered = text.lower()
+    assert ("py" + "mupdf") not in lowered
+    assert ("fi" + "tz") not in lowered
+    dialog = AboutDialog(theme=LIGHT)
+    assert dialog.licenses_loaded_from_file is True
+    assert "pypdfium2" in dialog.license_text
+    dialog.close()

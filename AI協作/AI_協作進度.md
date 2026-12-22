@@ -120,6 +120,15 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 14:20 — 把 main 合進 P3 並接上真實授權 API〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `origin/main` 前進到 `9f20361`（PR #32、#33、#34、#36）。以一般 merge 合進 `cursor/commercialization-p3-ui-7cec`。唯一衝突是 `AI協作/AI_協作進度.md`：保留 P3 紀錄，並完整留下 main 的 P0／P1／P0.1 進度節。`app/licensing.py`、`THIRD_PARTY_LICENSES.txt`、`app/pdf_*.py`、`installer.iss`、`markdown_viewer.spec`、`requirements*.txt` 與 `origin/main` 一致。
+- `app/license_dialog.py`：`import_licensing_backend()` 改呼叫 `get_default_license_manager()`。狀態讀 `LicenseManager.load_cached_license()`；啟用走 `activate(key)`；重新驗證走 `validate()`；解除此裝置走 `deactivate()`。`LicenseResult.ok`／`status`／`instance_name`／`expires_at`／`variant_name`／`transient` 對應對話框欄位。模組不存在時才顯示全功能預覽。
+- `app/about_dialog.py` 內建摘要改列 pypdfium2、pypdf、QtPdf。`load_third_party_licenses()` 讀取 repo 根目錄的真實 `THIRD_PARTY_LICENSES.txt`。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` → 49 source files, no issues；P3 模組另檢 3 files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest` 含 P3、`tests/test_licensing.py`、選單／視窗／i18n → 350 passed, 1 skipped。P3 檔案（含對應測試）沒有 PyMuPDF／fitz 字樣。
+**→ 下一棒**：推送 PR #35，等 Windows CI。不要合併。
+
 ### 2026-12-22 12:55 — Track P3 國際化商業介面〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

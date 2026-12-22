@@ -77,6 +77,13 @@ def _as_mapping(value: Any) -> dict[str, Any]:
         "message",
         "ok",
         "success",
+        "error_message",
+        "instance_name",
+        "instance_id",
+        "variant_name",
+        "product_name",
+        "edition",
+        "transient",
     ):
         if hasattr(value, name):
             data[name] = getattr(value, name)
@@ -102,8 +109,76 @@ def _call_backend(backend: object, names: tuple[str, ...], *args: object) -> Any
     raise AttributeError(names[0])
 
 
+def _is_license_manager(backend: object) -> bool:
+    """True for the real ``LicenseManager`` surface from ``app.licensing``."""
+    return all(
+        callable(getattr(backend, name, None))
+        for name in ("load_cached_license", "activate", "validate", "deactivate")
+    )
+
+
+def _localized_status(raw_status: str, *, ok: bool) -> str:
+    token = (raw_status or "").strip().lower()
+    mapping = {
+        "active": "license.status.active",
+        "unlicensed": "license.status.unlicensed",
+        "inactive": "license.status.inactive",
+        "invalid": "license.status.invalid",
+        "expired": "license.status.expired",
+        "error": "license.status.error",
+    }
+    key = mapping.get(token)
+    if key:
+        return t(key)
+    if ok:
+        return t("license.status.active")
+    return raw_status.strip() or t("license.status.unknown")
+
+
+def _snapshot_from_result(result: object) -> LicenseSnapshot:
+    data = _as_mapping(result)
+    ok = bool(data.get("ok"))
+    raw_status = _first_text(data, "status", "state")
+    edition = _first_text(data, "variant_name", "product_name", "edition")
+    tier = t("license.tier.pro") if ok else t("license.tier.free")
+    if edition:
+        tier = f"{tier} · {edition}"
+    detail = _first_text(data, "error_message", "detail", "message")
+    if data.get("transient") and ok and not detail:
+        detail = t("license.offline_grace")
+    elif data.get("transient") and ok:
+        detail = f"{detail} ({t('license.offline_grace')})"
+    return LicenseSnapshot(
+        available=True,
+        preview=False,
+        status=_localized_status(raw_status, ok=ok),
+        tier=tier,
+        device=_first_text(data, "instance_name", "device", "instance_id", "device_id"),
+        expires=_first_text(data, "expires_at", "expires", "expiration"),
+        detail=detail,
+    )
+
+
+def _action_from_result(result: object) -> LicenseActionResult:
+    if result is None:
+        return LicenseActionResult(True, t("license.success.generic"))
+    if isinstance(result, bool):
+        return LicenseActionResult(
+            result,
+            t("license.success.generic") if result else t("license.error.generic"),
+        )
+    data = _as_mapping(result)
+    ok = bool(data.get("ok", data.get("success", True)))
+    message = _first_text(data, "error_message", "message", "detail")
+    if not message:
+        message = t("license.success.generic") if ok else t("license.error.generic")
+    elif ok and data.get("transient"):
+        message = f"{message} ({t('license.offline_grace')})"
+    return LicenseActionResult(ok, message)
+
+
 class LicensingAdapter:
-    """Load ``app.licensing`` dynamically, or wrap an injected test backend."""
+    """Bind the dialog to ``LicenseManager``, or wrap an injected test backend."""
 
     def __init__(self, backend: object | None = None, *, autoload: bool = True):
         if backend is not None:
@@ -117,6 +192,10 @@ class LicensingAdapter:
     def available(self) -> bool:
         return self._backend is not None
 
+    @property
+    def backend(self) -> object | None:
+        return self._backend
+
     def snapshot(self) -> LicenseSnapshot:
         if self._backend is None:
             return LicenseSnapshot(
@@ -126,10 +205,13 @@ class LicensingAdapter:
                 detail=t("license.preview.detail"),
             )
         try:
-            raw = _call_backend(
-                self._backend,
-                ("status", "get_status", "current_status", "license_status"),
-            )
+            if _is_license_manager(self._backend):
+                raw = self._backend.load_cached_license()  # type: ignore[attr-defined]
+            else:
+                raw = _call_backend(
+                    self._backend,
+                    ("status", "get_status", "current_status", "license_status"),
+                )
         except Exception:
             return LicenseSnapshot(
                 available=True,
@@ -137,6 +219,8 @@ class LicensingAdapter:
                 status=t("license.status.unknown"),
                 detail=t("license.error.generic"),
             )
+        if _is_license_manager(self._backend) or hasattr(raw, "ok"):
+            return _snapshot_from_result(raw)
         data = _as_mapping(raw)
         status = _first_text(data, "status", "state") or t("license.status.unknown")
         return LicenseSnapshot(
@@ -153,7 +237,9 @@ class LicensingAdapter:
         return self._run_action(("activate", "activate_license"), key)
 
     def reverify(self) -> LicenseActionResult:
-        return self._run_action(("reverify", "re_verify", "verify", "refresh"))
+        if self._backend is not None and _is_license_manager(self._backend):
+            return self._run_action(("validate",))
+        return self._run_action(("reverify", "re_verify", "verify", "refresh", "validate"))
 
     def deactivate(self) -> LicenseActionResult:
         return self._run_action(("deactivate", "deactivate_device", "deactivate_this_device"))
@@ -165,34 +251,22 @@ class LicensingAdapter:
             raw = _call_backend(self._backend, names, *args)
         except Exception:
             return LicenseActionResult(False, t("license.error.generic"))
-        if raw is None:
-            return LicenseActionResult(True, t("license.success.generic"))
-        if isinstance(raw, bool):
-            return LicenseActionResult(
-                raw,
-                t("license.success.generic") if raw else t("license.error.generic"),
-            )
-        data = _as_mapping(raw)
-        ok = data.get("ok", data.get("success", True))
-        message = _first_text(data, "message", "detail", "status") or (
-            t("license.success.generic") if ok else t("license.error.generic")
-        )
-        return LicenseActionResult(bool(ok), message)
+        return _action_from_result(raw)
 
 
 def import_licensing_backend() -> object | None:
-    """Return ``app.licensing`` when present; otherwise ``None``."""
+    """Return the real ``LicenseManager`` when ``app.licensing`` is present."""
     try:
         module = importlib.import_module("app.licensing")
     except ImportError:
         return None
-    factory = getattr(module, "get_backend", None) or getattr(module, "backend", None)
+    factory = getattr(module, "get_default_license_manager", None)
     if callable(factory):
-        try:
-            return factory()
-        except Exception:
-            return module
-    return module
+        return factory()
+    manager_cls = getattr(module, "LicenseManager", None)
+    if callable(manager_cls):
+        return manager_cls()
+    return None
 
 
 def license_stylesheet(theme: Theme) -> str:
