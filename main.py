@@ -11,22 +11,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--agent-watchdog":
-    # Run the bundled Agent Watchdog with this interpreter (a packaged build
-    # has no python.exe). Standard library only: no Qt, no QApplication, no
-    # single-instance IPC, no application settings.
-    from app.agent_bundle import run_bundled as _run_bundled_watchdog
-
-    raise SystemExit(_run_bundled_watchdog(sys.argv[2:]))
-elif (
-    __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--agent-watchdog-stop"
-):
-    # Run by the installer before an upgrade / uninstall: ask the bundled
-    # Agent Watchdog started by this application to exit. Headless as above.
-    from app.agent_stop import main as _stop_bundled_watchdog
-
-    raise SystemExit(_stop_bundled_watchdog())
-elif __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--packaged-benchmark":
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--packaged-benchmark":
     # Establish isolated settings before application modules capture QSettings.
     from tools.benchmark_file_switching import main as _benchmark_main
 
@@ -415,16 +400,6 @@ def _setup_ipc_server(window: MainWindow) -> QLocalServer | None:
     return server
 
 
-def _owns_ipc(server) -> bool:
-    """True only when *server* really listens: the single-instance name is ours.
-
-    A listen() that failed for a reason other than AddressInUse leaves a dead
-    server object behind; that instance may open normally but must not run the
-    watchdog poller (a second primary would double every toast).
-    """
-    return server is not None and server.isListening()
-
-
 def main():
     from app.url_schemes import register_document_schemes
     register_document_schemes()
@@ -474,13 +449,6 @@ def main():
             log.info("Lost IPC startup race; forwarded to running instance.")
             sys.exit(0)
         log.warning("IPC name busy but no instance answered; continuing")
-
-    # Only the primary instance watches AI agents / owns the tray icon: it
-    # must come after the IPC server owns the single-instance name.
-    if _owns_ipc(_ipc_server):
-        window.start_agent_watchdog()
-    elif _ipc_server is not None:
-        log.warning("IPC server is not listening; Agent watchdog not started")
 
     # Restore the workspace even on a file-manager launch; its requested file
     # takes focus without replacing the other tabs. Draft recovery stays lazy.

@@ -1,7 +1,7 @@
 [tool.ruff]
 target-version = "py313"
 line-length = 100
-extend-exclude = ["tmp", "build", "dist", "assets", "docs", ".claude", ".agents", ".codex*", "pytest_run_*", "test_tmp_*", "AI協作", "agent_watchdog"]
+extend-exclude = ["tmp", "build", "dist", "assets", "docs", ".claude", ".agents", ".codex*", "pytest_run_*", "test_tmp_*", "AI協作"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
@@ -43,7 +43,6 @@ select = ["E", "F", "I"]
 "tests/test_annotation_bridge.py" = ["E402", "F401"]
 "tests/test_attachments.py" = ["F401"]
 "tests/test_consumer_navigation_review.py" = ["E501"]
-"tests/test_agents_only_view.py" = ["F811"]
 "tests/test_consumer_search_integration.py" = ["E501", "F401", "F811"]
 "tests/test_consumer_window_review.py" = ["E501", "F401", "F811"]
 "tests/test_doc_tags.py" = ["F401"]
@@ -95,7 +94,7 @@ files = [
     "app/window.py", "app/background_jobs.py", "app/diagnostics.py", "app/large_source.py",
     "app/library_content.py", "app/search_index.py", "app/web_security.py",
     "app/cli_export.py", "app/library_watch.py", "app/pdf_tounicode.py",
-    "app/worker_relay.py", "app/agent_bundle.py", "app/agent_stop.py",
+    "app/worker_relay.py",
     "app/export_image_fetch.py", "app/secret_store.py", "app/search_flow.py",
     "app/zoom_flow.py", "app/menu_flow.py", "app/html_portable_export.py",
     "app/preview_reading.py",
@@ -142,7 +141,7 @@ disable_error_code = ["arg-type", "assignment", "attr-defined", "union-attr"]
 [tool.coverage.run]
 source = ["app"]
 branch = true
-omit = ["tests/*", "tools/*", "agent_watchdog/*"]
+omit = ["tests/*", "tools/*"]
 
 [tool.coverage.report]
 exclude_lines = [

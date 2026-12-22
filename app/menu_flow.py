@@ -207,8 +207,6 @@ def build_menu_bar(self):
     view_menu.addAction(
         act("顯示 / 隱藏旁註卡片", self._toggle_annotation_side_notes)
     )
-    view_menu.addSeparator()
-    self._build_agent_watch_menu(view_menu, act)
 
     tools_menu = bar.addMenu(t("menu.tools"))
     tools_menu.addAction(
@@ -691,52 +689,3 @@ def build_tab_context_menu(self, idx: int):
         lambda _checked=False, path=key: self._detach_tab_by_path(path)
     )
     return menu
-
-
-def build_agent_watch_menu(self, menu, act) -> None:
-    from .agent_watchdog import (
-        KEY_AUTOSTART,
-        KEY_ENABLED,
-        KEY_TOAST_STUCK,
-        KEY_TOAST_WAITING,
-        WatchdogConfig,
-    )
-
-    self._agent_watcher = None
-    self._agents_dock = None
-    self._agent_badge = None
-    config = WatchdogConfig.load()
-
-    def toggle(text, key, value):
-        action = act(
-            text,
-            lambda checked=False, k=key: self._set_agent_setting(k, checked),
-        )
-        action.setCheckable(True)
-        action.setChecked(value)
-        return action
-
-    self._agents_panel_action = act("AI Agents 面板", self._toggle_agents_panel)
-    self._agents_panel_action.setCheckable(True)
-    menu.addAction(self._agents_panel_action)
-    spec = shortcut_by_id("view.agents_only")
-    self._agents_only_action = act(
-        f"只顯示 AI Agents\t{spec.menu_hint}", self._toggle_agents_only
-    )
-    self._agents_only_action.setCheckable(True)
-    self._agents_only_action.setData(spec.command_id)
-    self._agents_only_action.setProperty("commandId", spec.command_id)
-    menu.addAction(self._agents_only_action)
-    self._agent_enable_action = toggle(
-        "啟用 Agent 監看", KEY_ENABLED, config.enabled
-    )
-    menu.addAction(self._agent_enable_action)
-    menu.addAction(toggle(
-        "等待回覆時通知（只在閱讀器開著時通知）",
-        KEY_TOAST_WAITING, config.toast_waiting))
-    menu.addAction(toggle(
-        "可能卡住時通知（只在閱讀器開著時通知）",
-        KEY_TOAST_STUCK, config.toast_stuck))
-    menu.addAction(toggle(
-        "連不到時自動啟動 Watchdog", KEY_AUTOSTART, config.autostart))
-    menu.addAction(act("變更 Watchdog 連接埠…", self._change_watchdog_port))
