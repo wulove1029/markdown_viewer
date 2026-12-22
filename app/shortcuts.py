@@ -268,6 +268,30 @@ WINDOW_SHORTCUTS: tuple[ShortcutSpec, ...] = (
         "對照視窗開啟時",
         "_toggle_compare_focus",
     ),
+    ShortcutSpec(
+        "speech.toggle",
+        "檢視與工具",
+        "朗讀或暫停",
+        ("Ctrl+Alt+R",),
+        "Markdown 閱讀",
+        "_toggle_speech",
+    ),
+    ShortcutSpec(
+        "speech.stop",
+        "檢視與工具",
+        "停止朗讀",
+        ("Ctrl+Alt+S",),
+        "朗讀中",
+        "_stop_speech",
+    ),
+    ShortcutSpec(
+        "speech.rate",
+        "檢視與工具",
+        "切換語速",
+        ("Ctrl+Alt+Y",),
+        "Markdown 閱讀",
+        "_cycle_speech_rate",
+    ),
 )
 
 

@@ -89,7 +89,19 @@ _PARTIAL_CSS = """
 .partial-preview-notice .ppn-scope { opacity: .85; }
 .partial-preview-notice .ppn-search { display: block; margin-top: 6px; font-weight: 700; }
 """
-_FULL_CSS = f"{_THEME_CSS}\n{_PYGMENTS_CSS}\n{_WIKILINK_CSS}\n{_CALLOUT_CSS}\n{_EXTENSION_CSS}\n{_PARTIAL_CSS}"
+# Kept in the document stylesheet so a freshly rendered page can highlight
+# the sentence currently being read. The same rules are injected by the
+# speech script for a page that was already open.
+_SPEECH_CSS = """
+.mdv-tts-current { background: rgba(250, 204, 21, .38); border-radius: 4px;
+    box-shadow: inset 3px 0 0 #d4a017; scroll-margin: 72px; }
+.theme-dark .mdv-tts-current { background: rgba(250, 204, 21, .28);
+    box-shadow: inset 3px 0 0 #f5d76e; }
+"""
+_FULL_CSS = (
+    f"{_THEME_CSS}\n{_PYGMENTS_CSS}\n{_WIKILINK_CSS}\n{_CALLOUT_CSS}\n"
+    f"{_EXTENSION_CSS}\n{_PARTIAL_CSS}\n{_SPEECH_CSS}"
+)
 
 # ---------------------------------------------------------------------------
 # Large-document thresholds -- single source of truth (spec 3.C).
