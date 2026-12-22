@@ -69,7 +69,7 @@ from .document_libraries import (
     should_skip_directory,
 )
 from .file_types import SUPPORTED_EXTENSIONS, is_pdf
-from .theme import LIGHT, Theme, collection_stylesheet, menu_stylesheet, svg_icon
+from .theme import LIGHT, Theme, apply_menu_theme, collection_stylesheet, menu_stylesheet, svg_icon
 from .worker_relay import WorkerRelay
 
 _PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -1415,7 +1415,7 @@ class FileBrowserView(QWidget):
         without driving the modal popup; the actions themselves are unchanged.
         """
         menu = QMenu(self)
-        menu.setStyleSheet(self._menu_stylesheet())
+        apply_menu_theme(menu, self._theme)
 
         path = item.data(0, _PATH_ROLE) if item else None
         if path and item.data(0, _IS_DIR_ROLE):

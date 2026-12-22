@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from .pdf_embedded_annotations import kind_label, summary_text
-from .theme import LIGHT, Theme
+from .theme import LIGHT, Theme, apply_menu_theme
 
 CARD_WIDTH = 300
 CARD_MAX_HEIGHT = 360
@@ -156,6 +156,7 @@ class _ReplyRow(QWidget):
         if not self._editable:
             return
         menu = QMenu(self)
+        apply_menu_theme(menu, self._theme)
         menu.addAction("編輯…", self.begin_edit)
         menu.addAction("刪除", lambda: self.delete_requested.emit(self._entry))
         menu.exec(event.globalPos())
@@ -300,6 +301,7 @@ class PdfAnnotationCard(QFrame):
 
     def _build_menu(self):
         menu = QMenu(self)
+        apply_menu_theme(menu, self._theme)
         editable = (self._entry is not None and bool(self._author)
                     and str(self._entry.author or "").strip() == self._author
                     and not self._write_blocked_reason)

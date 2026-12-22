@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from .theme import LIGHT, Theme, svg_icon
+from .theme import LIGHT, Theme, apply_menu_theme, svg_icon
 
 MIN_TAB_WIDTH = 132
 MAX_TAB_WIDTH = 200
@@ -387,6 +387,7 @@ class DocumentTabStrip(QWidget):
         menu.setObjectName("documentTabsMenu")
         menu.setMinimumWidth(340)
         menu.setStyleSheet(self._stylesheet(self._theme))
+        apply_menu_theme(menu, self._theme)
 
         search = QLineEdit(menu)
         search.setObjectName("documentTabsSearch")
@@ -534,6 +535,14 @@ QMenu#documentTabsMenu::item {{
 QMenu#documentTabsMenu::item:selected {{
     background: {theme.surface_hover};
     color: {theme.text};
+}}
+QMenu#documentTabsMenu::item:disabled {{
+    color: {theme.text_subtle};
+}}
+QMenu#documentTabsMenu::separator {{
+    height: 1px;
+    background: {theme.border};
+    margin: 4px 8px;
 }}
 QLineEdit#documentTabsSearch {{
     background: {theme.surface};

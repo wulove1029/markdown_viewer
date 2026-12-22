@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from .file_types import is_markdown, is_pdf
-from .theme import LIGHT, Theme, collection_stylesheet
+from .theme import LIGHT, Theme, apply_menu_theme, collection_stylesheet
 
 # Custom drag mime carrying newline-joined absolute file paths (from the
 # file browser). Kept in sync with app/file_browser.py.
@@ -543,6 +543,7 @@ QLabel[heading="true"] {{
         exec so tests can inspect the menu without driving the modal popup.
         """
         menu = QMenu(self)
+        apply_menu_theme(menu, self._theme)
         if not tag:
             return menu
         if self._on_rename_tag is not None:
@@ -565,6 +566,7 @@ QLabel[heading="true"] {{
         own logic via the window so the tag index and every view stay in sync.
         """
         menu = QMenu(self)
+        apply_menu_theme(menu, self._theme)
         if path is None:
             return menu
         path = Path(path)

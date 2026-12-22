@@ -53,6 +53,7 @@ from .preview_reading import (
     preview_prefs_bootstrap_js,
 )
 from .reading_position import resolve_restore
+from .theme import apply_menu_theme, get_theme
 from .web_security import blocks_file_request, document_host, install_remote_file_guard
 from .worker_relay import WorkerRelay
 
@@ -1176,6 +1177,7 @@ class RendererView(QWebEngineView):
         # existing highlight, so reaching here means a plain page selection.
         selection = (self.page().selectedText() or "").strip()
         menu = self._build_context_menu()
+        apply_menu_theme(menu, get_theme(getattr(self, "_theme", "light")))
         if selection:
             menu.addSeparator()
             action = menu.addAction("翻譯選取內容")
@@ -1201,6 +1203,7 @@ class RendererView(QWebEngineView):
         if self.lastContextMenuRequest() is not None:
             return self.createStandardContextMenu()
         menu = QMenu(self)
+        apply_menu_theme(menu, get_theme(getattr(self, "_theme", "light")))
         copy_action = self.pageAction(QWebEnginePage.WebAction.Copy)
         if copy_action is not None:
             menu.addAction(copy_action)
