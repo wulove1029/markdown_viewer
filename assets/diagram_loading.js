@@ -44,6 +44,35 @@
       record.state === "loading" || record.state === "queued" ? "正在繪製圖表…" :
       record.large ? "大型圖表，按下載入後即可閱讀。" : "捲動至此處時載入圖表。";
     record.shell.setAttribute("aria-busy", String(record.state === "loading"));
+    ensureZoom(record);
+  }
+
+  function ensureZoom(record) {
+    var rules = window.MarkdownViewerReading;
+    var svgReady, eligible;
+    if (!record.zoomButton) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "diagram-zoom";
+      button.textContent = "放大";
+      button.setAttribute("aria-label", "放大圖表（可縮放、拖曳、旋轉）");
+      button.addEventListener("click", function (event) {
+        var svg, api;
+        event.preventDefault();
+        event.stopPropagation();
+        svg = record.element.querySelector("svg");
+        api = window.readingMedia;
+        if (!svg || !api || typeof api.openSvg !== "function") return;
+        if (window.MarkdownViewerReading &&
+            !window.MarkdownViewerReading.diagramZoomEligible(record.state, true)) return;
+        api.openSvg(svg, "圖表");
+      });
+      record.shell.appendChild(button);
+      record.zoomButton = button;
+    }
+    svgReady = !!record.element.querySelector("svg");
+    eligible = !rules || rules.diagramZoomEligible(record.state, svgReady);
+    record.zoomButton.hidden = !eligible;
   }
 
   function enqueue(record, explicit) {
@@ -140,7 +169,10 @@
       ".diagram-controls button:focus-visible{outline:2px solid var(--accent,#4778b8);outline-offset:2px}" +
       ".diagram-controls button[aria-disabled=true]{opacity:.65;cursor:wait}" +
       ".diagram-block pre[data-diagram-state=error]{white-space:pre;overflow:auto;max-height:none}" +
-      "@media print{.diagram-controls button{display:none}.diagram-controls{min-height:0}}";
+      ".diagram-zoom{position:absolute;top:8px;right:8px;z-index:2;font:13px sans-serif;" +
+      "padding:6px 10px;min-height:32px;border:1px solid var(--border,#aaa);border-radius:6px;" +
+      "color:var(--text,#242424);background:var(--surface,#fff);cursor:pointer}" +
+      "@media print{.diagram-controls button,.diagram-zoom{display:none!important}.diagram-controls{min-height:0}}";
     document.head.append(style);
     document.querySelectorAll(".mermaid").forEach(function (element) {
       var source = element.getAttribute("data-diagram") || element.textContent;

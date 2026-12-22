@@ -132,6 +132,19 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 - **驗證**（Linux／Python 3.12；CI 目標 3.13，`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` 通過。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_speech_reading.py tests/test_package_policy.py tests/test_accessibility.py tests/test_shortcuts.py tests/test_menu_flow.py tests/test_i18n.py tests/test_window_integration.py tests/test_md_converter_body.py tests/test_md_converter_features.py tests/test_md_source_lines.py tests/test_markdown_dialect_d1b.py` → 367 passed。Linux 上不建立 speech-dispatcher 引擎，避免 headless 掛住；Windows CI 會實際 `construct`。
 **→ 下一棒**：無，待 Windows CI 與使用者審閱。不要合併、不要打 tag。
 
+### 2026-12-22 01:30 — Wave 4.1A 預覽閱讀功能〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器，使用者明確要求本 session 實作、跑測試並開 PR（不合併），因此直接改工作樹。未改 `app/window.py`。
+- 註腳懸停：`assets/reading_hover.js` 對指向 `.footnotes` 的連結取內容，經 `assets/reading_logic.js:270` `sanitizeMarkup` 去掉 script、事件屬性與不安全網址後顯示浮動卡片；移入卡片、捲動與 Escape 會關閉。`app/md_converter.py:206` `_reading_scripts` 只在有註腳時附上這支腳本。
+- 燈箱：`assets/reading_media.js` 保留點圖開啟、Escape／背景關閉，並加上滾輪縮放、拖曳、旋轉（R）與重設（0／雙擊／按鈕）。縮放範圍在 `reading_logic.js:8`（0.25–8）。
+- 程式碼：`assets/code_blocks.js` 在複製鈕旁加行號、換行、長區塊摺疊（門檻 `reading_logic.js:11` 24 行）。行號在 `pre` 之外，複製走 `pre.innerText`。
+- 閱讀尺：`assets/reading_ruler.js`，樣式 `assets/obsidian-light.css:745`，`pointer-events: none`；Alt+R 開關，方向鍵移動。列印規則在 `obsidian-light.css:860` 隱藏閱讀尺、預覽卡與圖表放大鈕，並把摺疊程式碼展開。
+- Mermaid：`assets/diagram_loading.js:50` `ensureZoom` 在圖表 ready 後加「放大」，呼叫 `readingMedia.openSvg`，不改惰性載入。
+- 換檔仍記得偏好：`app/preview_reading.py` 寫入 QSettings；`app/renderer.py:863` 在文件建立時注入，`app/annotation_bridge.py:177` `setReadingPreviewPrefs` 收回頁面更新。`assets/annotations.js:626` 只多一行，把既有 channel 交給這份偏好。
+- **驗證**：`ruff check .` 通過。`mypy app/preview_reading.py` 通過（完整 `mypy` 在此 Linux 上對既有 Windows `ctypes` 呼叫報 9 則，與本次改動無關）。轉換器、渲染器、圖表與 `tests/test_preview_reading.py` 共 299 項通過。其餘套件在這台 Linux 上有 56 項失敗，同一組在未改的 `main` 上也失敗（Windows 啟動路徑、CLI 子行程缺 xcb、網址前綴），不是這次改動造成的。
+**→ 下一棒**：無，待 PR 審閱；不要合併。
+
 ### 2026-12-21 19:30 — 隔離 bump_version 測試的 tag 環境並準備 v1.41.2〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
