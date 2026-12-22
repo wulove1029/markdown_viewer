@@ -120,6 +120,14 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 13:30 — 把 main 的 P0／授權提交合進 PyMuPDF 移除分支〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `origin/main` 前進到 `92a55b7`（PR #32、#33）。合進 `cursor/remove-pymupdf-pdf-engine-8b89`。衝突在 `AI協作/AI_協作進度.md` 與 `markdown_viewer.spec`；`pyproject.toml` 自動合併，同時保留 `app/pdf_engine.py`／`app/pdf_structure.py` 與 `app/licensing.py`／`app/feature_gate.py` 的 mypy 清單。
+- spec 同時保留 P0 的 EULA／授權全文打包，以及 P1 的 `pypdfium2`／`pypdfium2_raw` 收集與 `pdfium` 動態庫。`installer.iss`、`EULA.txt`、`app/i18n.py`、`app/window.py` 與 `origin/main` 一致。`THIRD_PARTY_LICENSES.txt` 仍列 PyMuPDF，依檔案隔離先不改。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` 仍只有既有的 `app/diagnostics.py:72`（checked 49 source files）。`tests/test_pdf_*.py`、`tests/test_fragment_render.py`、`tests/test_session_restore.py`、`tests/test_release_validation.py`、`tests/test_packaging_compliance.py`、`tests/test_licensing.py` → 420 passed, 16 skipped。
+**→ 下一棒**：推送 PR #34，等 Windows CI。不要合併。
+
 ### 2026-12-22 13:20 — 修復 PR #34 Windows CI 的 5 項 PDF 失敗〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：修復
@@ -137,6 +145,16 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 - 內嵌註解讀寫、ToUnicode 修復、智慧跳轉預覽與片段點陣化改走新引擎。註解寫入維持增量儲存，刪除父註解時一併拿掉 `/IRT` 回覆。`requirements.txt`／`requirements.lock` 改列 `pypdfium2`、`pypdf`、`cryptography`；`markdown_viewer.spec` 收集 `pypdfium2_raw` 動態庫。
 - **驗證**（Linux／Python 3.12.3；CI 目標 3.13）：`ruff check .` 通過。`mypy --platform win32` 在此環境只剩既有的 `app/diagnostics.py:72`（`main` 的 Windows CI 已通過）。`tests/test_pdf_*.py` 與相關匯出／工作階段測試 → 469 passed, 16 skipped。`app/`、`tests/`、`tools/`、requirements 與打包設定已無 `fitz`／`PyMuPDF` 執行期依賴。CLI 子程序在這台機器無法載入 xcb，與本次遷移無關。
 **→ 下一棒**：推送 PR，等 Windows CI。不要合併。
+
+### 2026-12-22 13:05 — Track P0 補上 LGPL 反向工程例外與 GNU 授權全文〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 依 PR #33 審查意見，品牌佔位欄位維持原樣。`EULA.txt` 第 3(c) 條補上 LGPL-3.0 例外：英文對齊 Section 4(d) 的修改、替換、重新連結，以及為除錯該等修改所必要之反向工程；中文寫入「不適用於依 LGPL-3.0 等第三方開源授權所允許之修改、替換、重新連結，以及為除錯該等修改所必要之反向工程」。檔案維持 UTF-8 BOM。
+- 自 GNU FTP 放入官方全文 `licenses/LGPL-3.0.txt` 與 `licenses/GPL-3.0.txt`（UTF-8）。`markdown_viewer.spec` 以 `licenses` 子目錄打包；`installer.iss` 安裝到 `{app}\licenses`。`THIRD_PARTY_LICENSES.txt` 標明這兩個隨附路徑。
+- 測試：`tests/test_packaging_compliance.py` 檢查 EULA 中英例外、授權全文、spec 與 notices 路徑；`tests/test_installer_script.py` 檢查安裝腳本把兩份授權裝進 `licenses\`。
+- 未改 `app/pdf_*.py`、`app/window.py`、`app/i18n.py`、`requirements*.txt`。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` → 45 source files, no issues。`pytest tests/test_installer_script.py tests/test_packaging_compliance.py tests/test_package_policy.py tests/test_bump_version.py` → 40 passed。
+**→ 下一棒**：推送後等 PR #33 的 Windows CI。不要合併。
 
 ### 2026-12-22 11:35 — 把 main 的 QMenu 修正合進 AI Agents 移除分支〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）

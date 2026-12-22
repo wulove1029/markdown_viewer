@@ -108,6 +108,7 @@ files = [
     "app/navigation_history.py", "app/reading_bookmarks.py",
     "app/link_preview.py", "app/reading_enhance.py", "app/reading_style.py",
     "app/reading_list.py", "app/unlinked_mentions.py", "app/portal_refs.py",
+    "app/licensing.py", "app/feature_gate.py",
 ]
 
 [[tool.mypy.overrides]]

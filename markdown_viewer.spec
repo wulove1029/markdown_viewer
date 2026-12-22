@@ -18,6 +18,10 @@ a = Analysis(
     datas=[
         ('assets', 'assets'),   # 帶入 CSS 檔案
         ('ICON/icon.ico', 'ICON'),
+        ('EULA.txt', '.'),
+        ('THIRD_PARTY_LICENSES.txt', '.'),
+        ('licenses/LGPL-3.0.txt', 'licenses'),
+        ('licenses/GPL-3.0.txt', 'licenses'),
     ] + collect_data_files('pptx') + collect_data_files('docx')
       + collect_data_files('pypdfium2') + collect_data_files('pypdfium2_raw'),
     hiddenimports=[
