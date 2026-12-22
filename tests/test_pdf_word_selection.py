@@ -2,7 +2,9 @@
 
 Click points come from the PDF engine's word rectangles rather than being guessed
 from font metrics, so a layout change in a future engine cannot silently make
-the tests click on empty space and still "pass".
+the tests click on empty space and still "pass". The fixture paints with fonts
+installed on the current OS so Windows CI does not fall back to a face whose
+QtPdf hit band misses those centres.
 """
 
 from __future__ import annotations

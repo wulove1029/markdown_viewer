@@ -120,6 +120,15 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 13:20 — 修復 PR #34 Windows CI 的 5 項 PDF 失敗〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：修復
+- `tests/test_wysiwyg_webengine.py:2307`：`page_words` 回傳 `(text, x0, y0, x1, y1)`，座標斷言改讀 `[2]`／`[1]`。其餘 `page_words` 呼叫沒有把字串當座標。
+- ToUnicode：`app/pdf_structure.py:123` 改用增量 `PdfWriter`，保留 reader 物件編號。先前 `clone_from` 會重編 xref，Chromium 的 FlateDecode ToUnicode 被寫到錯誤物件，擷取仍是康熙部首。`app/pdf_tounicode.py:120` 不再只靠原始位元組裡有沒有 `/ToUnicode`。`tests/test_pdf_tounicode.py` 新增壓縮串流案例。pypdf `extract_text` 與舊測試的 `TEXT_IGNORE_ACTUALTEXT` 一樣讀 ToUnicode、不吃 ActualText。
+- 選詞：`tests/pdf_fixtures.py` 的 `write_qt_text_pdf` 改用目前系統已安裝的字型。Windows 沒有 Liberation Sans 時，後備字的 QtPdf 命中帶會讓 `Hello`／`line` 的詞框中心點不到字。`app/pdf_view.py:2017` 的 `_index_at` 在水平探測外再沿 y 微調。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` 仍只有既有的 `app/diagnostics.py:72`。`tests/test_pdf_*.py`、`tests/test_fragment_render.py`、`tests/test_session_restore.py`、`tests/test_release_validation.py` → 373 passed, 16 skipped。本機 CLI 子程序仍無法載入 xcb；預覽匯出測試因沒有共用部首字形的字型而 skip。`app/`、`tests/` 無 `fitz`／`PyMuPDF` 執行期依賴。
+**→ 下一棒**：推送 PR #34，等 Windows CI。不要合併。
+
 ### 2026-12-22 13:10 — Track P1 移除 PyMuPDF 並改接 pypdfium2／pypdf〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

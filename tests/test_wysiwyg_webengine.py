@@ -2304,8 +2304,8 @@ def test_prepared_wysiwyg_pdf_contains_full_document_without_editor_chrome(
             word for word in page_words(pdf_path, 0) if top_marker in word[0]
         ]
         assert top_rects, "The document start is missing from PDF page 1"
-        assert top_rects[0][1] < 72
-        assert top_rects[0][0] < 120
+        assert top_rects[0][2] < 72  # y0, top-left origin
+        assert top_rects[0][1] < 120  # x0
     finally:
         _dispose(view)
 

@@ -119,8 +119,10 @@ class PypdfDocument:
             self.needs_pass = not bool(self.reader.decrypt(""))
         self.writer: PdfWriter | None = None
         if not self.needs_pass:
-            # clone_from keeps original object ids so ToUnicode xrefs stay stable.
-            self.writer = PdfWriter(clone_from=BytesIO(data))
+            # Incremental writer keeps the reader's object ids. clone_from
+            # renumbers objects, so a ToUnicode xref from the reader would
+            # update the wrong writer stream and leave Chromium CMaps unchanged.
+            self.writer = PdfWriter(BytesIO(data), incremental=True)
         self._updated_streams: dict[int, bytes] = {}
 
     def __enter__(self):

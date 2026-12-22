@@ -316,6 +316,15 @@ def write_png(path, width: int, height: int, color=(210, 210, 210), dpi: int | N
     return target
 
 
+def _installed_font(candidates: tuple[str, ...]) -> str:
+    from PySide6.QtGui import QFontDatabase
+
+    for name in candidates:
+        if QFontDatabase.hasFamily(name):
+            return name
+    return candidates[0]
+
+
 def write_qt_text_pdf(path, lines, *, width=420, height=320, fontsize=18) -> Path:
     """Paint text with Qt so CJK glyphs are embedded."""
     from PySide6.QtCore import QMarginsF, QSizeF
@@ -327,9 +336,21 @@ def write_qt_text_pdf(path, lines, *, width=420, height=320, fontsize=18) -> Pat
     writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout.Unit.Point)
     writer.setResolution(72)
     painter = QPainter(writer)
-    latin = QFont("Liberation Sans")
+    latin = QFont(
+        _installed_font(("Segoe UI", "Arial", "Liberation Sans", "DejaVu Sans"))
+    )
     latin.setPixelSize(int(fontsize))
-    cjk = QFont("WenQuanYi Micro Hei")
+    cjk = QFont(
+        _installed_font(
+            (
+                "Microsoft JhengHei",
+                "Microsoft YaHei",
+                "WenQuanYi Micro Hei",
+                "Noto Sans CJK TC",
+                "Noto Sans TC",
+            )
+        )
+    )
     cjk.setPixelSize(int(fontsize))
     for x, y, text in lines:
         painter.setFont(cjk if any(ord(ch) > 127 for ch in str(text)) else latin)

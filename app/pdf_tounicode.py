@@ -117,7 +117,9 @@ def repair_radical_tounicode(path: str | Path) -> int:
 def repair_radical_tounicode_bytes(data: bytes) -> tuple[int, bytes]:
     """Return ``(corrected mappings, pdf bytes)``; *data* is returned unchanged
     when nothing needs fixing."""
-    if b"/ToUnicode" not in data:
+    # Do not require the literal "/ToUnicode" in the raw bytes: Chromium may
+    # hide that name inside a compressed object stream.
+    if not data.startswith(b"%PDF"):
         return 0, data
     try:
         doc = open_pdf_bytes(data)

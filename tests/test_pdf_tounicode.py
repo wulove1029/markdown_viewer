@@ -11,7 +11,7 @@ import re
 from io import BytesIO
 
 import pytest
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 from app import atomic_io, pdf_tounicode
 from app.pdf_tounicode import repair_radical_tounicode, repair_radical_tounicode_bytes
@@ -106,6 +106,27 @@ def _page_content(data: bytes) -> bytes:
 SPAN_ONE = b"/Span<</ActualText <FEFF4E00> >> BDC\n<0001> Tj\nEMC\n"
 
 
+def _flate_rewrite(data: bytes) -> bytes:
+    """Rewrite *data* so content and ToUnicode streams use FlateDecode."""
+    reader = PdfReader(BytesIO(data))
+    writer = PdfWriter()
+    writer.append(reader)
+    for page in writer.pages:
+        page.compress_content_streams()
+    for obj in writer._objects:
+        if obj is None:
+            continue
+        resolved = obj.get_object() if hasattr(obj, "get_object") else obj
+        if hasattr(resolved, "flate_encode"):
+            try:
+                resolved.flate_encode()
+            except Exception:
+                pass
+    buffer = BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
 def test_shared_glyph_is_mapped_back_to_the_unified_ideograph():
     content = b"BT\n/F1 12 Tf\n1 0 0 1 10 50 Tm\n" + SPAN_ONE + b"<0002> Tj\nET"
     original = _pdf(content, "2 beginbfchar\n<0001> <2F00>\n<0002> <3001>\nendbfchar\n")
@@ -119,6 +140,24 @@ def test_shared_glyph_is_mapped_back_to_the_unified_ideograph():
     # Rendering inputs are untouched: same page content, ActualText kept.
     assert _page_content(repaired) == content
     assert _tounicode_text(repaired) == "一、"
+
+
+def test_flate_encoded_chromium_like_streams_are_rewritten():
+    """Chromium export compresses ToUnicode; repair must update that stream
+    by the original object id, not a clone_from renumbered xref."""
+    content = b"BT\n/F1 12 Tf\n1 0 0 1 10 50 Tm\n" + SPAN_ONE + b"<0002> Tj\nET"
+    original = _flate_rewrite(
+        _pdf(content, "2 beginbfchar\n<0001> <2F00>\n<0002> <3001>\nendbfchar\n")
+    )
+    assert b"/FlateDecode" in original
+    assert _tounicode_text(original) == "⼀、"
+
+    fixed, repaired = repair_radical_tounicode_bytes(original)
+
+    assert fixed == 1
+    assert _tounicode_text(repaired) == "一、"
+    assert "<0001> <4E00>" in _cmap_text(repaired)
+    assert _page_content(repaired) == content
 
 
 def test_bfrange_entries_are_split_and_other_codes_survive():

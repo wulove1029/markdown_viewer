@@ -2018,18 +2018,20 @@ class PdfView(QAbstractScrollArea):
         """Index into :meth:`_page_text` of the glyph under *pt*, or None.
 
         A zero-width selection yields nothing, so probe a widening span until
-        one of them lands on a character.
+        one of them lands on a character. QtPdf's hit band can sit a few points
+        above or below the glyph box, so the same probe also walks nearby y.
         """
-        for dx in (1.0, 2.5, 5.0):
-            sel = self._doc.getSelection(
-                page,
-                QPointF(pt.x() - dx, pt.y()),
-                QPointF(pt.x() + dx, pt.y()),
-            )
-            if sel.isValid() and sel.text():
-                index = sel.startIndex()
-                if index >= 0:
-                    return index
+        for dy in (0.0, -2.0, 2.0, -4.0, 4.0, -6.0, 6.0, -8.0, 8.0):
+            for dx in (1.0, 2.5, 5.0):
+                sel = self._doc.getSelection(
+                    page,
+                    QPointF(pt.x() - dx, pt.y() + dy),
+                    QPointF(pt.x() + dx, pt.y() + dy),
+                )
+                if sel.isValid() and sel.text():
+                    index = sel.startIndex()
+                    if index >= 0:
+                        return index
         return None
 
     def _select_range(self, page: int, start: int, end: int) -> bool:
