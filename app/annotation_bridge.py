@@ -35,6 +35,9 @@ class AnnotationBridge(QObject):
     # Carries the block's data-src-start line so the window can make a
     # best-effort attempt at placing the WYSIWYG cursor near the click.
     wysiwygEditRequested = Signal(int)
+    # Preview code-block and reading-ruler preferences. The page asks for a
+    # save; the host keeps the value where the next file can see it.
+    previewPrefsChanged = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -169,3 +172,13 @@ class AnnotationBridge(QObject):
     def inlineEditPasteImage(self):
         """Save the clipboard image and return the Markdown link for it."""
         return self._dispatch("paste_image")
+
+    @Slot(str)
+    def setReadingPreviewPrefs(self, payload: str) -> None:
+        """Store a partial code-tool / reading-ruler update from the page."""
+        from .preview_reading import save_preview_reading_patch
+
+        updated = save_preview_reading_patch(payload if isinstance(payload, str) else "")
+        self.previewPrefsChanged.emit(
+            json.dumps(updated.to_host(), ensure_ascii=False, separators=(",", ":"))
+        )

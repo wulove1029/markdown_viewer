@@ -33,6 +33,11 @@ from .web_security import PREVIEW_CSP, csp_meta, is_network_path_link
 _CSS_PATH = Path(__file__).parent.parent / "assets" / "obsidian-light.css"
 _MERMAID_JS = _CSS_PATH.parent / "mermaid.min.js"
 _DIAGRAM_LOADING_JS = (_CSS_PATH.parent / "diagram_loading.js").read_text(encoding="utf-8")
+_READING_LOGIC_JS = (_CSS_PATH.parent / "reading_logic.js").read_text(encoding="utf-8")
+_READING_HOVER_JS = (_CSS_PATH.parent / "reading_hover.js").read_text(encoding="utf-8")
+_READING_RULER_JS = (_CSS_PATH.parent / "reading_ruler.js").read_text(encoding="utf-8")
+_CODE_BLOCKS_JS = (_CSS_PATH.parent / "code_blocks.js").read_text(encoding="utf-8")
+_SCRIPT_CLOSE = re.compile(r"</script", re.IGNORECASE)
 _KATEX_DIR = _CSS_PATH.parent / "katex"
 _KATEX_JS = _KATEX_DIR / "katex.min.js"
 _KATEX_CSS = _KATEX_DIR / "katex.min.css"
@@ -193,46 +198,25 @@ def _mermaid_script(theme: str, *, eager: bool = False) -> str:
     )
 
 
-def _copy_button_script() -> str:
-    """Client-side 'copy' affordance for each Pygments code block."""
-    return """
-<style>
-div.highlight { position: relative; }
-div.highlight .copy-btn {
-    position: absolute; top: 6px; right: 6px; opacity: 0;
-    transition: opacity .15s; font-size: 12px; padding: 2px 8px;
-    border-radius: 6px; border: 1px solid rgba(127,127,127,.4);
-    background: rgba(127,127,127,.15); color: inherit; cursor: pointer;
-}
-div.highlight:hover .copy-btn { opacity: 1; }
-div.highlight .copy-btn:hover { background: rgba(127,127,127,.3); }
-</style>
-<script>
-(function () {
-  function ready(fn) {
-    if (document.readyState !== 'loading') { fn(); }
-    else { document.addEventListener('DOMContentLoaded', fn); }
-  }
-  ready(function () {
-    document.querySelectorAll('div.highlight').forEach(function (block) {
-      if (block.querySelector('.copy-btn')) { return; }
-      var btn = document.createElement('button');
-      btn.className = 'copy-btn';
-      btn.type = 'button';
-      btn.textContent = '複製';
-      btn.addEventListener('click', function () {
-        var pre = block.querySelector('pre');
-        var text = pre ? pre.innerText : '';
-        navigator.clipboard.writeText(text).then(function () {
-          btn.textContent = '已複製';
-          setTimeout(function () { btn.textContent = '複製'; }, 1500);
-        }).catch(function () { btn.textContent = '失敗'; });
-      });
-      block.appendChild(btn);
-    });
-  });
-})();
-</script>"""
+def _inline_script(source: str) -> str:
+    """Embed a trusted asset without letting a ``</script`` inside it close the tag."""
+    return "<script>\n" + _SCRIPT_CLOSE.sub(r"<\\/script", source) + "\n</script>"
+
+
+def _reading_scripts(body: str, *, code_copy: bool) -> str:
+    """Footnote hover, reading ruler, and code tools. Logic is shared and non-blocking.
+
+    The scripts sit at the end of ``body`` and only walk the nodes they need
+    (one footnote section check, one code-block pass). They do not run before
+    the document has those nodes.
+    """
+    parts = [_inline_script(_READING_LOGIC_JS)]
+    if 'class="footnotes"' in body or "footnote-ref" in body:
+        parts.append(_inline_script(_READING_HOVER_JS))
+    parts.append(_inline_script(_READING_RULER_JS))
+    if code_copy:
+        parts.append(_inline_script(_CODE_BLOCKS_JS))
+    return "\n".join(parts)
 
 
 def _katex_html() -> str:
@@ -1345,8 +1329,8 @@ def _wrap(
     safe_title = escape(title)
     theme_class = _theme_class(theme)
     mermaid_html = f"\n{_mermaid_script(theme)}" if mermaid else ""
-    copy_html = f"\n{_copy_button_script()}" if code_copy else ""
     math_html = f"\n{_katex_html()}" if math else ""
+    reading_html = "\n" + _reading_scripts(body, code_copy=code_copy)
     return f"""<!DOCTYPE html>
 <html lang="zh-Hant" class="{theme_class}">
 <head>
@@ -1358,7 +1342,7 @@ def _wrap(
 {f"<style>{_user_css}</style>" if _user_css else ""}
 </head>
 <body class="{theme_class}">
-{body}{mermaid_html}{copy_html}{math_html}
+{body}{mermaid_html}{math_html}{reading_html}
 </body>
 </html>"""
 
