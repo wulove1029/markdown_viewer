@@ -171,7 +171,7 @@ from .toolbar_utilities import (
 from .translate_dialog import TranslationDialog
 from .updater import is_newer_version
 from .url_protocol import suggest_heading
-from .version import RELEASE_NOTES, VERSION
+from .version import VERSION
 from .wikilink_completion import completion_candidates
 from .worker_relay import WorkerRelay
 from .workspace_controls import WorkspaceControls
@@ -978,14 +978,14 @@ class MainWindow(QMainWindow):
                 self._registered_shortcuts.append(shortcut)
 
     def _show_about(self):
-        notes = "".join(f"<li>{item}</li>" for item in RELEASE_NOTES)
-        QMessageBox.about(
-            self,
-            "關於 Markdown Viewer",
-            f"<b>Markdown Viewer</b><br>版本 {VERSION}<br><br>"
-            "Markdown 筆記閱讀 / 編輯與 PDF 閱讀工具。<br><br>"
-            f"<b>本版更新</b><ul>{notes}</ul>",
-        )
+        from .about_dialog import show_about_dialog
+
+        show_about_dialog(self)
+
+    def _show_license_dialog(self):
+        from .license_dialog import show_license_dialog
+
+        show_license_dialog(self)
 
     def _show_shortcuts(self):
         from .accessibility import exec_with_focus_restore

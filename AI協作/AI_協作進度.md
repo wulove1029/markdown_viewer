@@ -120,6 +120,17 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 12:55 — Track P3 國際化商業介面〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器。從 `main` 的 `dfb1dc2` 實作 Track P3，不改 `app/pdf_*.py`、`installer.iss`、`markdown_viewer.spec`、`requirements*.txt`。
+- `app/about_dialog.py`：關於對話框顯示名稱、`app/version.py` 版號、本機優先定位與可捲動授權檢視。優先讀取凍結包／repo 根目錄的 `THIRD_PARTY_LICENSES.txt`（`app/about_dialog.py:54` `bundled_search_roots`）；檔案不存在時改用內建摘要（PySide6 LGPL-3.0、pypdfium2、pypdf、Vditor、Mermaid、KaTeX）。`app/window.py` `_show_about` 改開此對話框。
+- `app/license_dialog.py`：說明選單「管理 Pro 授權…」。動態載入 `app.licensing`；模組不存在時顯示「目前為全功能預覽模式」並停用啟用／重新驗證／解除裝置。金鑰會 trim，不寫入 log。
+- `app/i18n.py`：系統語系僅 `zh_TW`／`zh_HK`／`zh_MO`／`zh-Hant*` 對應 `zh-TW`，其餘（含 `zh_CN`）對應 `en`。已儲存的使用者選擇優先。Help 選單與新對話框字串進入 zh-TW／en 目錄，並潤飾部分英文文案。
+- `app/onboarding.py` 與 `assets/welcome_en.md`、`assets/welcome_zh_tw.md`：僅在首次、無還原分頁、無 CLI 路徑時，把歡迎檔複製到使用者資料夾再開啟，避免改到 `assets/`。`main.py` 在 `restore_startup` 之後呼叫；pytest 環境預設略過，既有空白啟動測試不受影響。
+- **驗證**（Linux／Python 3.12.3；CI 目標 3.13）：`ruff check .` 通過。`mypy --platform win32` → 45 source files, no issues；新模組另檢 3 files, no issues。`scripts/check_i18n.py` catalogs OK。相關套件 `pytest tests/test_about_dialog.py tests/test_license_dialog.py tests/test_onboarding.py tests/test_i18n.py tests/test_menu_flow.py tests/test_settings_dialog.py tests/test_accessibility.py tests/test_session_restore.py tests/test_window_integration.py` → 294 passed, 1 skipped。完整 `pytest tests/` → 3028 passed, 199 skipped, 28 failed；失敗為這台 Linux 上既有的 Windows 路徑／IPC／CLI／updater 案例，沒有 P3 新測試失敗。WebEngine：`tests/test_wysiwyg_webengine.py` 等 53 passed；部分 WebEngine 檔在 Linux offscreen 會 segfault 或因 `C:/` 路徑失敗，與本次對話框／i18n 無關。
+**→ 下一棒**：推送 PR，等 Windows CI。不要合併。
+
 ### 2026-12-22 11:35 — 把 main 的 QMenu 修正合進 AI Agents 移除分支〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步
