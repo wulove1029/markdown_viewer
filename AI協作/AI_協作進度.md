@@ -120,6 +120,17 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 01:40 — Phase 4 Wave 4.1C 介面、快捷導覽與專注閱讀〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `assets/reading_media.js` 與 `app/session_state.py`。
+- 標題跳轉：`app/heading_jump.py` 的 `HeadingJumpDialog`／`filter_headings`，`app/reading_navigation.py:17` `show_heading_jump` 交給既有 `MainWindow._scroll_to_anchor`。快捷鍵 `Ctrl+Shift+O` 在 `app/shortcuts.py:43`，選單在 `app/menu_flow.py:156`，視窗只轉呼叫 `app/window.py:988`。
+- 大綱：`app/toc.py:54` `visible_entry_indexes` 在篩選時保留上層標題，摺疊狀態於清空篩選後恢復。`TocView` 加上篩選框、全部展開／全部摺疊與摺疊標記。
+- 麵包屑與閱讀段落聚焦：`assets/section_breadcrumb.css`／`.js`、`assets/reading_focus.css`／`.js`，由 `app/reading_chrome.py:72` `boot_script` 注入。`app/renderer.py:1673` `set_reading_focus` 只改目前預覽，不寫工作階段。`Ctrl+Alt+R` 與 `Ctrl+Alt+F` 是不同 handler（`app/shortcuts.py:51`、`app/window.py:993`）。
+- 劃詞查詢：`app/selection_lookup.py:56` `is_safe_https_url` 只放行字面 `https://`。預覽、編輯器、PDF 右鍵選單在「翻譯選取內容」之後加上查字典、維基百科、外部搜尋。
+- **驗證**（Linux／Python 3.12.3，PySide6 6.12.1，offscreen）：`pytest tests/test_toc.py tests/test_heading_jump.py tests/test_reading_chrome.py tests/test_selection_lookup.py tests/test_reading_navigation.py tests/test_shortcuts.py tests/test_menu_flow.py` → 33 passed。`ruff check` 上述新模組通過。`node --check` 注入腳本語法通過。全套 pytest 在此 Linux 環境另有既有的 Windows 路徑／Qt xcb 子程序失敗，與這次改動的檔案無關。
+**→ 下一棒**：無，待 CI 與使用者審閱；不要合併。
+
 ### 2026-12-21 19:30 — 隔離 bump_version 測試的 tag 環境並準備 v1.41.2〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

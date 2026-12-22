@@ -134,20 +134,27 @@ class EditorView(QPlainTextEdit):
 
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
+        self._add_selection_actions(menu)
+        menu.exec(event.globalPos())
+
+    def _add_selection_actions(self, menu) -> None:
         # selectedText() joins wrapped lines with U+2029; restore real newlines
         # so the provider sees the paragraph the user actually highlighted.
         selection = (
             self.textCursor().selectedText().replace(_PARAGRAPH_SEP, "\n").strip()
         )
-        if selection:
-            menu.addSeparator()
-            action = menu.addAction("翻譯選取內容")
-            action.triggered.connect(
-                lambda _checked=False, text=selection: (
-                    self.translate_requested.emit(text)
-                )
+        if not selection:
+            return
+        menu.addSeparator()
+        action = menu.addAction("翻譯選取內容")
+        action.triggered.connect(
+            lambda _checked=False, text=selection: (
+                self.translate_requested.emit(text)
             )
-        menu.exec(event.globalPos())
+        )
+        from .selection_lookup import append_lookup_actions
+
+        append_lookup_actions(menu, selection)
 
     def set_content(self, text: str):
         self._completer.popup().hide()

@@ -153,6 +153,11 @@ def build_menu_bar(self):
     view_menu.addAction(command_act("view.zoom_out", "縮小"))
     view_menu.addAction(command_act("view.zoom_reset", "重設縮放"))
     view_menu.addSeparator()
+    view_menu.addAction(command_act("nav.heading_jump", "跳至標題…"))
+    self._reading_focus_action = command_act("view.reading_focus", "閱讀段落聚焦")
+    self._reading_focus_action.setCheckable(True)
+    view_menu.addAction(self._reading_focus_action)
+    view_menu.addSeparator()
     self._compare_toggle_action = command_act(
         "view.compare_toggle", "切換右側對照視窗"
     )

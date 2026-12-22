@@ -2293,6 +2293,9 @@ class PdfView(QAbstractScrollArea):
                     self.selected_text()
                 )
             )
+            from .selection_lookup import append_lookup_actions
+
+            append_lookup_actions(menu, self.selected_text())
             sub = menu.addMenu("螢光標記")
             for hex_color, label in PALETTE:
                 act = sub.addAction(label)
