@@ -120,11 +120,23 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 09:24 — 閱讀頁朗讀與同步標示〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改版號，未打 tag。
+- 語音後端是 PySide6 既有的 `QtTextToSpeech`（`PySide6_Addons`，`requirements.txt` 不新增套件）。`app/speech_reading.py:975` `probe_speech` 在第一次播放才探測，匯入失敗、沒有引擎、建立失敗或 `Error` 狀態都回傳不可用，不丟例外。Windows 用系統 SAPI，不另裝 runtime。引擎不支援暫停時，暫停後再播放會重念目前句子。
+- 句子佇列在 `SpeechPlayback`（`app/speech_reading.py:734`）。Markdown／HTML 分段會跳過 front matter、程式碼區塊、數學、Mermaid；行內程式碼與連結文字仍朗讀。預覽標示由自含的 JS（`prepare_script`／`highlight_script`／`clear_script`，`:702`）在 QWebEngineView 加上 `data-tts-id` 並捲動；停止、換檔、重新載入、關閉視窗時清除。
+- 工具列三顆按鈕在 `app/window.py:1072`。選單在 `app/menu_flow.py:165`。快捷鍵 `speech.toggle`／`speech.stop`／`speech.rate` 在 `app/shortcuts.py:272`（`Ctrl+Alt+R`／`S`／`Y`）。語速存在 QSettings `speech_rate`。
+- 打包：`markdown_viewer.spec:54` 把 `PySide6.QtTextToSpeech` 列為 hidden import。PyInstaller 6.22 的 Qt hook 會收 `texttospeech` 外掛。`tools/package_policy.py:222` `missing_texttospeech_binaries` 只補 hook 沒收到的 DLL，並依檔名去重。Windows 目的地是 `PySide6/plugins/texttospeech`（`default_texttospeech_dest`，`:209`）。`installer.iss` 仍整包複製 `dist\MarkdownViewer`，不必改。PR 的 Windows CI 只跑 pytest／ruff／mypy；PyInstaller 與 Inno 仍只在 tag 的 `release.yml`。
+- 在這台 Linux 的 PySide6 6.11.2 上，PyInstaller 的 `QtTextToSpeech` hook 已把 `libqtexttospeech_speechd.so` 與 `libqtexttospeech_mock.so` 收到 `PySide6/Qt/plugins/texttospeech`，`missing_texttospeech_binaries` 因此不再追加。`libQt6TextToSpeech.so.6` 連到 `libQt6Multimedia.so.6`（約 1.9 MB），hook 會一併帶入；同目錄的 ffmpeg 外掛約 0.7 MB。WebEngine 本身不連 Multimedia。Windows 安裝檔會多出對應 DLL；SAPI 不需要另外的執行庫。ffmpeg 外掛在 Windows wheel 可能更大，要等下一次 tag 的 `release.yml` 才能量到實際增量。
+- **驗證**（Linux／Python 3.12；CI 目標 3.13，`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` 通過。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_speech_reading.py tests/test_package_policy.py tests/test_accessibility.py tests/test_shortcuts.py tests/test_menu_flow.py tests/test_i18n.py tests/test_window_integration.py tests/test_md_converter_body.py tests/test_md_converter_features.py tests/test_md_source_lines.py tests/test_markdown_dialect_d1b.py` → 367 passed。Linux 上不建立 speech-dispatcher 引擎，避免 headless 掛住；Windows CI 會實際 `construct`。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱。不要合併、不要打 tag。
+
 ### 2026-12-22 01:30 — Wave 4.1A 預覽閱讀功能〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
 - 本環境沒有派工器，使用者明確要求本 session 實作、跑測試並開 PR（不合併），因此直接改工作樹。未改 `app/window.py`。
-- 註腳懸停：`assets/reading_hover.js` 對指向 `.footnotes` 的連結取內容，經 `assets/reading_logic.js:270` `sanitizeMarkup` 去掉 script、事件屬性與不安全網址後顯示浮動卡片；移入卡片、捲動與 Escape 會關閉。`app/md_converter.py:194` `_reading_scripts` 只在有註腳時附上這支腳本。
+- 註腳懸停：`assets/reading_hover.js` 對指向 `.footnotes` 的連結取內容，經 `assets/reading_logic.js:270` `sanitizeMarkup` 去掉 script、事件屬性與不安全網址後顯示浮動卡片；移入卡片、捲動與 Escape 會關閉。`app/md_converter.py:206` `_reading_scripts` 只在有註腳時附上這支腳本。
 - 燈箱：`assets/reading_media.js` 保留點圖開啟、Escape／背景關閉，並加上滾輪縮放、拖曳、旋轉（R）與重設（0／雙擊／按鈕）。縮放範圍在 `reading_logic.js:8`（0.25–8）。
 - 程式碼：`assets/code_blocks.js` 在複製鈕旁加行號、換行、長區塊摺疊（門檻 `reading_logic.js:11` 24 行）。行號在 `pre` 之外，複製走 `pre.innerText`。
 - 閱讀尺：`assets/reading_ruler.js`，樣式 `assets/obsidian-light.css:745`，`pointer-events: none`；Alt+R 開關，方向鍵移動。列印規則在 `obsidian-light.css:860` 隱藏閱讀尺、預覽卡與圖表放大鈕，並把摺疊程式碼展開。

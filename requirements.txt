@@ -1,4 +1,9 @@
 PySide6>=6.11
+# Reading aloud uses PySide6.QtTextToSpeech from PySide6_Addons, which this
+# metapackage already installs. Windows speaks through the SAPI plugin shipped
+# inside PySide6; no extra runtime is required. A machine with no speech
+# engine, or a build missing the plugin, shows a status message and does not
+# crash.
 markdown-it-py>=3.0
 mdit_py_plugins>=0.4
 linkify-it-py>=2.0
