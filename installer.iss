@@ -1,4 +1,4 @@
-#define MyAppName "Markdown Viewer"
+﻿#define MyAppName "Markdown Viewer"
 #define MyAppVersion "1.42.0"
 #define MyAppPublisher "BRAND_COMPANY_NAME"
 #define MyAppURL "https://example.invalid"
