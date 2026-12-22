@@ -12,10 +12,9 @@ from PySide6.QtPdf import (
     QPdfPageRenderer as _RealQPdfPageRenderer,
 )
 
-pymupdf = pytest.importorskip("pymupdf")
-
 from app import pdf_render_scheduler as scheduler_mod
 from app.pdf_render_scheduler import PdfRenderScheduler, PdfRenderSpec
+from tests.pdf_fixtures import write_pdf
 
 
 @dataclass
@@ -84,17 +83,17 @@ def fake_page_renderer(monkeypatch):
 @pytest.fixture
 def quadrant_pdf(tmp_path):
     path = tmp_path / "quadrants.pdf"
-    document = pymupdf.open()
-    page = document.new_page(width=400, height=200)
-    for rect, color in (
-        ((0, 0, 200, 100), (1, 0, 0)),
-        ((200, 0, 400, 100), (0, 1, 0)),
-        ((0, 100, 200, 200), (0, 0, 1)),
-        ((200, 100, 400, 200), (1, 1, 0)),
-    ):
-        page.draw_rect(rect, color=color, fill=color, width=0, overlay=True)
-    document.save(str(path))
-    document.close()
+    write_pdf(
+        path,
+        width=400,
+        height=200,
+        drawings=[
+            ("rect", 0, 0, 0, 200, 100, (1, 0, 0), True),
+            ("rect", 0, 200, 0, 400, 100, (0, 1, 0), True),
+            ("rect", 0, 0, 100, 200, 200, (0, 0, 1), True),
+            ("rect", 0, 200, 100, 400, 200, (1, 1, 0), True),
+        ],
+    )
     return path
 
 

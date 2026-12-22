@@ -442,17 +442,14 @@ def test_relative_local_image_still_loads(tmp_path):
 def test_pptx_and_docx_relative_image_and_placeholder_regressions(tmp_path):
     pytest.importorskip("pptx")
     pytest.importorskip("docx")
-    pymupdf = pytest.importorskip("pymupdf")
     from docx import Document
     from pptx import Presentation
 
     from app.docx_export import export_markdown_to_docx
     from app.pptx_export import export_markdown_to_pptx
+    from tests.pdf_fixtures import write_png
 
-    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 32, 20))
-    pix.clear_with(120)
-    png = tmp_path / "pic.png"
-    pix.save(str(png))
+    write_png(tmp_path / "pic.png", 32, 20, color=(120, 120, 120))
 
     pptx_out = tmp_path / "ok.pptx"
     export_markdown_to_pptx("![pic](pic.png)\n", pptx_out, base_dir=tmp_path)

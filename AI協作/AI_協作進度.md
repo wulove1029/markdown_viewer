@@ -120,6 +120,32 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 13:30 — 把 main 的 P0／授權提交合進 PyMuPDF 移除分支〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `origin/main` 前進到 `92a55b7`（PR #32、#33）。合進 `cursor/remove-pymupdf-pdf-engine-8b89`。衝突在 `AI協作/AI_協作進度.md` 與 `markdown_viewer.spec`；`pyproject.toml` 自動合併，同時保留 `app/pdf_engine.py`／`app/pdf_structure.py` 與 `app/licensing.py`／`app/feature_gate.py` 的 mypy 清單。
+- spec 同時保留 P0 的 EULA／授權全文打包，以及 P1 的 `pypdfium2`／`pypdfium2_raw` 收集與 `pdfium` 動態庫。`installer.iss`、`EULA.txt`、`app/i18n.py`、`app/window.py` 與 `origin/main` 一致。`THIRD_PARTY_LICENSES.txt` 仍列 PyMuPDF，依檔案隔離先不改。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` 仍只有既有的 `app/diagnostics.py:72`（checked 49 source files）。`tests/test_pdf_*.py`、`tests/test_fragment_render.py`、`tests/test_session_restore.py`、`tests/test_release_validation.py`、`tests/test_packaging_compliance.py`、`tests/test_licensing.py` → 420 passed, 16 skipped。
+**→ 下一棒**：推送 PR #34，等 Windows CI。不要合併。
+
+### 2026-12-22 13:20 — 修復 PR #34 Windows CI 的 5 項 PDF 失敗〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：修復
+- `tests/test_wysiwyg_webengine.py:2307`：`page_words` 回傳 `(text, x0, y0, x1, y1)`，座標斷言改讀 `[2]`／`[1]`。其餘 `page_words` 呼叫沒有把字串當座標。
+- ToUnicode：`app/pdf_structure.py:123` 改用增量 `PdfWriter`，保留 reader 物件編號。先前 `clone_from` 會重編 xref，Chromium 的 FlateDecode ToUnicode 被寫到錯誤物件，擷取仍是康熙部首。`app/pdf_tounicode.py:120` 不再只靠原始位元組裡有沒有 `/ToUnicode`。`tests/test_pdf_tounicode.py` 新增壓縮串流案例。pypdf `extract_text` 與舊測試的 `TEXT_IGNORE_ACTUALTEXT` 一樣讀 ToUnicode、不吃 ActualText。
+- 選詞：`tests/pdf_fixtures.py` 的 `write_qt_text_pdf` 改用目前系統已安裝的字型。Windows 沒有 Liberation Sans 時，後備字的 QtPdf 命中帶會讓 `Hello`／`line` 的詞框中心點不到字。`app/pdf_view.py:2017` 的 `_index_at` 在水平探測外再沿 y 微調。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` 仍只有既有的 `app/diagnostics.py:72`。`tests/test_pdf_*.py`、`tests/test_fragment_render.py`、`tests/test_session_restore.py`、`tests/test_release_validation.py` → 373 passed, 16 skipped。本機 CLI 子程序仍無法載入 xcb；預覽匯出測試因沒有共用部首字形的字型而 skip。`app/`、`tests/` 無 `fitz`／`PyMuPDF` 執行期依賴。
+**→ 下一棒**：推送 PR #34，等 Windows CI。不要合併。
+
+### 2026-12-22 13:10 — Track P1 移除 PyMuPDF 並改接 pypdfium2／pypdf〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 從 `origin/main` 的 `dfb1dc2` 開分支 `cursor/remove-pymupdf-pdf-engine-8b89`。本環境沒有派工器，直接實作並開 PR，不合併。
+- 新增 `app/pdf_engine.py`（pypdfium2 渲染／詞框／幾何，pypdf 目錄／連結／加密）與 `app/pdf_structure.py`（ToUnicode xref 適配）。刪除 `app/pymupdf_loader.py`。`app/pdf_view.py` 只改大綱入口；`app/window.py`、`installer.iss`、`EULA.txt`、`app/i18n.py` 未改。
+- 內嵌註解讀寫、ToUnicode 修復、智慧跳轉預覽與片段點陣化改走新引擎。註解寫入維持增量儲存，刪除父註解時一併拿掉 `/IRT` 回覆。`requirements.txt`／`requirements.lock` 改列 `pypdfium2`、`pypdf`、`cryptography`；`markdown_viewer.spec` 收集 `pypdfium2_raw` 動態庫。
+- **驗證**（Linux／Python 3.12.3；CI 目標 3.13）：`ruff check .` 通過。`mypy --platform win32` 在此環境只剩既有的 `app/diagnostics.py:72`（`main` 的 Windows CI 已通過）。`tests/test_pdf_*.py` 與相關匯出／工作階段測試 → 469 passed, 16 skipped。`app/`、`tests/`、`tools/`、requirements 與打包設定已無 `fitz`／`PyMuPDF` 執行期依賴。CLI 子程序在這台機器無法載入 xcb，與本次遷移無關。
+**→ 下一棒**：推送 PR，等 Windows CI。不要合併。
+
 ### 2026-12-22 13:05 — Track P0 補上 LGPL 反向工程例外與 GNU 授權全文〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

@@ -160,13 +160,9 @@ def test_export_empty_document_makes_one_slide(tmp_path):
 
 @pytest.fixture
 def png_fixture(tmp_path):
-    import pymupdf
+    from tests.pdf_fixtures import write_png
 
-    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 24))
-    pix.clear_with(210)
-    p = tmp_path / "frag.png"
-    pix.save(str(p))
-    return str(p)
+    return str(write_png(tmp_path / "frag.png", 40, 24))
 
 
 def _has_picture(slide):
@@ -226,15 +222,10 @@ def test_no_provider_keeps_source_box(tmp_path):
 
 
 def test_png_size_dpi_and_display_height(tmp_path):
-    import pymupdf
-
     from app.pptx_export import CONTENT_W, _image_display_height, _png_size_dpi
+    from tests.pdf_fixtures import write_png
 
-    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 1920, 480))
-    pix.clear_with(200)
-    pix.set_dpi(96, 96)
-    p = tmp_path / "wide.png"
-    pix.save(str(p))
+    p = write_png(tmp_path / "wide.png", 1920, 480, color=(200, 200, 200), dpi=96)
 
     w, h, dpi = _png_size_dpi(str(p))
     assert (w, h) == (1920, 480)

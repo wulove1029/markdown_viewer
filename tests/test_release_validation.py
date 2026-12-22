@@ -2,7 +2,9 @@
 
 import json
 import os
+import tempfile
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -180,12 +182,18 @@ def test_exported_html_reopens_live_snapshot_and_relative_asset_elsewhere(
 
 
 def _make_pdf_bytes(text, color):
-    pymupdf = pytest.importorskip("pymupdf")
-    with pymupdf.open() as document:
-        page = document.new_page(width=200, height=200)
-        page.draw_rect(page.rect, color=color, fill=color)
-        page.insert_text((15, 30), text)
-        return document.tobytes()
+    from tests.pdf_fixtures import write_pdf
+
+    with tempfile.TemporaryDirectory() as folder:
+        target = Path(folder) / "sample.pdf"
+        write_pdf(
+            target,
+            width=200,
+            height=200,
+            texts=[(0, 15, 30, text, 11)],
+            drawings=[("rect", 0, 0, 0, 200, 200, color, True)],
+        )
+        return target.read_bytes()
 
 
 def test_pdf_explicit_same_stat_invalidation_refreshes_text_and_real_raster(qapp, tmp_path):

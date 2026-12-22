@@ -48,7 +48,6 @@ def main():
     parser.add_argument("--samples", type=Path, default=Path("tmp/pdf-switch-samples"))
     args = parser.parse_args()
     sys.path.insert(0, str(args.root.resolve()))
-    import pymupdf
     import PySide6
     import shiboken6
     from PySide6.QtCore import QThreadPool, QTimer
@@ -67,12 +66,23 @@ def main():
         for index, path in enumerate(paths):
             if path.exists():
                 continue
-            with pymupdf.open() as document:
-                for page_number in range(count):
-                    page = document.new_page(width=600 if page_number % 2 else 420, height=800)
-                    page.insert_text((50, 60), f"Document {index}, page {page_number}")
-                    page.draw_rect((50, 100, 350, 500), color=(0.2, 0.4, 0.8))
-                document.save(path)
+            from pypdf import PdfReader, PdfWriter
+
+            from tests.pdf_fixtures import write_pdf
+
+            writer = PdfWriter()
+            for page_number in range(count):
+                tmp = path.with_suffix(f".{page_number}.pdf")
+                write_pdf(
+                    tmp,
+                    width=600 if page_number % 2 else 420,
+                    height=800,
+                    texts=[(0, 50, 60, f"Document {index}, page {page_number}", 11)],
+                    drawings=[("rect", 0, 50, 100, 350, 500, (0.2, 0.4, 0.8), False)],
+                )
+                writer.append(PdfReader(str(tmp)))
+            with path.open("wb") as handle:
+                writer.write(handle)
         view = PdfView()
         view.resize(900, 700)
         view.show()

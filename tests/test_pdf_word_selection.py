@@ -1,8 +1,10 @@
 """Double-click selects a word, triple-click selects a line, in the PDF view.
 
-Click points come from PyMuPDF's own word rectangles rather than being guessed
-from font metrics, so a layout change in a future PyMuPDF cannot silently make
-the tests click on empty space and still "pass".
+Click points come from the PDF engine's word rectangles rather than being guessed
+from font metrics, so a layout change in a future engine cannot silently make
+the tests click on empty space and still "pass". The fixture paints with fonts
+installed on the current OS so Windows CI does not fall back to a face whose
+QtPdf hit band misses those centres.
 """
 
 from __future__ import annotations
@@ -14,9 +16,9 @@ from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtPdf import QPdfDocument
 
-pymupdf = pytest.importorskip("pymupdf")
-
+from app.pdf_engine import page_words
 from app.pdf_view import PdfView, _is_word_char
+from tests.pdf_fixtures import write_qt_text_pdf
 
 LINE_ONE = "Hello wonderful world"
 LINE_TWO = "Second line of text"
@@ -26,21 +28,19 @@ LINE_CJK = "這是一段中文測試內容"
 @pytest.fixture(scope="module")
 def sample_pdf(tmp_path_factory):
     path = tmp_path_factory.mktemp("pdf") / "words.pdf"
-    doc = pymupdf.open()
-    page = doc.new_page(width=420, height=320)
-    page.insert_text((50, 80), LINE_ONE, fontsize=18)
-    page.insert_text((50, 120), LINE_TWO, fontsize=18)
-    page.insert_text((50, 170), LINE_CJK, fontname="china-t", fontsize=18)
-    doc.save(str(path))
-    doc.close()
+    write_qt_text_pdf(
+        path,
+        [(50, 80, LINE_ONE), (50, 120, LINE_TWO), (50, 170, LINE_CJK)],
+        width=420,
+        height=320,
+        fontsize=18,
+    )
     return path
 
 
 @pytest.fixture(scope="module")
 def word_rects(sample_pdf):
-    with pymupdf.open(str(sample_pdf)) as doc:
-        words = doc[0].get_text("words")
-    return {w[4]: (w[0], w[1], w[2], w[3]) for w in words}
+    return {text: (x0, y0, x1, y1) for text, x0, y0, x1, y1 in page_words(sample_pdf, 0)}
 
 
 @pytest.fixture

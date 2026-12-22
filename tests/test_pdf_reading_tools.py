@@ -9,20 +9,22 @@ from PySide6.QtWidgets import QApplication, QMenu
 
 from app.pdf_embedded_annotations import EmbeddedAnnotation
 from app.pdf_view import PdfView
-
-pymupdf = pytest.importorskip("pymupdf")
+from tests.pdf_fixtures import write_pdf
 
 
 @pytest.fixture
 def reading_view(qapp, tmp_path):
     path = tmp_path / "reading.pdf"
-    with pymupdf.open() as doc:
-        for _ in range(2):
-            page = doc.new_page(width=900, height=600)
-            page.insert_text((180, 180), "Select these words", fontsize=20)
-            page.draw_rect((150, 140, 650, 400), color=(1, 0, 0), width=3)
-        doc.set_metadata({"title": "Circuit <test>", "author": "Reader"})
-        doc.save(path)
+    write_pdf(
+        path,
+        pages=2,
+        width=900,
+        height=600,
+        texts=[(i, 180, 180, "Select these words", 20) for i in range(2)],
+        drawings=[("rect", i, 150, 140, 650, 400, (1, 0, 0), False) for i in range(2)],
+        title="Circuit <test>",
+        author="Reader",
+    )
     before = hashlib.sha256(path.read_bytes()).hexdigest()
     view = PdfView()
     view.resize(720, 460)

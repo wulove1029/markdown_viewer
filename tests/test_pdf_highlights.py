@@ -5,6 +5,7 @@ import time
 import pytest
 
 from app.pdf_highlights import PdfHighlight, PdfHighlightStore, Rect
+from tests.pdf_fixtures import write_pdf
 
 
 # --------------------------- persistence ---------------------------
@@ -307,16 +308,16 @@ def test_highlights_panel_delete_button_calls_deleted_callback(qapp):
 
 
 # ----------------------- in-canvas selection -----------------------
-pymupdf = pytest.importorskip("pymupdf")
-
-
 def _make_pdf(path):
-    doc = pymupdf.open()
-    page = doc.new_page(width=612, height=792)
-    page.insert_text((72, 100), "alpha beta gamma delta", fontsize=20)
-    page.insert_text((72, 200), "second line of words", fontsize=20)
-    doc.save(str(path))
-    doc.close()
+    write_pdf(
+        path,
+        width=612,
+        height=792,
+        texts=[
+            (0, 72, 100, "alpha beta gamma delta", 20),
+            (0, 72, 200, "second line of words", 20),
+        ],
+    )
 
 
 def _wait_ready(view, qapp):

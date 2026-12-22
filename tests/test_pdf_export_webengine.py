@@ -7,13 +7,19 @@ Run with ``RUN_WEBENGINE_TESTS=1``.
 
 import os
 
-import fitz
 import pytest
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtGui import QColor, QImage
 
 from app import export_actions
 from app.renderer import RendererView
+from tests.pdf_fixtures import (
+    pdf_has_images,
+    pdf_page_count,
+    pdf_page_size,
+    pdf_page_texts,
+    pdf_text,
+)
 
 _skip_webengine = pytest.mark.skipif(
     os.environ.get("RUN_WEBENGINE_TESTS") != "1",
@@ -93,13 +99,10 @@ def test_tall_image_document_exports_as_exactly_one_page(qapp, tmp_path, monkeyp
     pdf_loop.exec()
 
     assert result == {"path": str(output_path), "ok": True}
-    with fitz.open(output_path) as document:
-        assert document.page_count == 1
-        page = document[0]
-        assert page.rect.width == pytest.approx(
-            max(view.width(), dims[0]) * 72 / 96, abs=1
-        )
-        assert page.rect.height == pytest.approx((dims[1] + 4) * 72 / 96, abs=1)
+    assert pdf_page_count(output_path) == 1
+    width, height = pdf_page_size(output_path)
+    assert width == pytest.approx(max(view.width(), dims[0]) * 72 / 96, abs=1)
+    assert height == pytest.approx((dims[1] + 4) * 72 / 96, abs=1)
 
     view.close()
 
@@ -157,10 +160,9 @@ def test_source_exports_use_unsaved_snapshot_and_local_image(qapp, tmp_path, mon
         text = output.read_text("utf-8")
         assert '<base href="file:' in text and 'src="local.png"' in text
     else:
-        with fitz.open(output) as document:
-            text = "\n".join(page.get_text() for page in document)
-            assert any(page.get_images() for page in document)
-            assert document.page_count == 1 if size == "single" else document.page_count > 1
+        text = pdf_text(output)
+        assert pdf_has_images(output)
+        assert pdf_page_count(output) == 1 if size == "single" else pdf_page_count(output) > 1
     assert "UNSAVED SNAPSHOT" in text and "SNAPSHOT SECTION 79" in text
     assert "SAVED DISK" not in text and "LATER EDIT" not in text
     assert source.read_text("utf-8") == "# SAVED DISK VERSION"
@@ -169,9 +171,7 @@ def test_source_exports_use_unsaved_snapshot_and_local_image(qapp, tmp_path, mon
 
 def _tounicode_text(path) -> str:
     """Text as extractors that ignore /ActualText (pypdf and others) see it."""
-    flags = fitz.TEXTFLAGS_TEXT | fitz.TEXT_IGNORE_ACTUALTEXT
-    with fitz.open(path) as document:
-        return "".join(page.get_text(flags=flags) for page in document)
+    return "".join(pdf_page_texts(path))
 
 
 def _radicals(text: str) -> list[str]:

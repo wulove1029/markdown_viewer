@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
 
-import fitz
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, Qt, QTimer, QUrl
 from PySide6.QtTest import QTest
@@ -220,8 +219,9 @@ def test_print_finishes_before_latest_navigation_rotates(qapp, tmp_path, monkeyp
     assert view.page() is not original
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert not isValid(original)
-    with fitz.open(output) as pdf:
-        text = "".join(page.get_text() for page in pdf)
+    from tests.pdf_fixtures import pdf_text
+
+    text = pdf_text(output)
     assert "PRINT-ORIGINAL" in text and "LATEST-DOCUMENT" not in text
     assert not (tmp_path / "duplicate.pdf").exists()
 
@@ -239,8 +239,9 @@ def test_pdf_export_after_rotation_includes_the_current_document(qapp, tmp_path,
     view.export_pdf(output, lambda path, ok: results.append(ok))
     _until(lambda: bool(results))
     assert results == [True]
-    with fitz.open(output) as pdf:
-        assert "CURRENT-PDF" in "".join(page.get_text() for page in pdf)
+    from tests.pdf_fixtures import pdf_text
+
+    assert "CURRENT-PDF" in pdf_text(output)
 
 
 @_real

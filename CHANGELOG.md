@@ -4,6 +4,7 @@
 
 ### Removed
 - 移除 AI Agents 面板與 Agent Watchdog 監看：工具列 AI 按鈕、檢視選單相關項目、右側面板、只顯示 AI Agents（`Ctrl+Alt+A`）、狀態列指示、系統匣通知，以及內建 Watchdog 的啟動、換連接埠、打包與安裝程式處理。舊版留下的 `watchdog/*` 設定與視窗狀態會被忽略，不影響啟動。
+- 移除 AGPL 的 PyMuPDF（`fitz`）執行期依賴。PDF 目錄、內部連結、內嵌註解讀寫、智慧跳轉詞框／預覽、ToUnicode 修復與片段點陣化改由 Apache-2.0／BSD 的 `pypdfium2` 與 BSD 的 `pypdf` 處理；頁面檢視仍使用既有的 Qt PDF。
 
 ### Security
 - 連結懸停預覽的橋接槽在未預期例外時只回傳固定錯誤碼 `preview_unavailable`，不把例外訊息或本機路徑送到預覽頁。

@@ -6,14 +6,12 @@ password dialog is replaced by an injected ``_password_prompt`` so the encrypted
 path runs head-lessly.
 """
 
-import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 from PySide6.QtPdf import QPdfDocument
 
-pymupdf = pytest.importorskip("pymupdf")
-
 from app.pdf_view import PdfView, extract_outline
+from tests.pdf_fixtures import write_pdf
 
 PWD = "secret"
 TOC0 = [(1, "Chapter One", 0), (2, "Section 1.1", 0)]
@@ -39,26 +37,19 @@ def _paint_one_completed_raster(view: PdfView) -> None:
 
 
 def _make_encrypted_pdf(path, pwd=PWD, with_toc=True):
-    doc = pymupdf.open()
-    page = doc.new_page(width=612, height=792)
-    page.insert_text((72, 100), "alpha beta gamma", fontsize=18)
-    if with_toc:
-        doc.set_toc([[1, "Chapter One", 1], [2, "Section 1.1", 1]])
-    doc.save(
-        str(path),
-        encryption=pymupdf.PDF_ENCRYPT_AES_256,
-        user_pw=pwd,
-        owner_pw="owner-" + pwd,
+    write_pdf(
+        path,
+        width=612,
+        height=792,
+        texts=[(0, 72, 100, "alpha beta gamma", 18)],
+        toc=[(1, "Chapter One", 1), (2, "Section 1.1", 1)] if with_toc else None,
+        password=pwd,
+        owner_password="owner-" + pwd,
     )
-    doc.close()
 
 
 def _make_plain_pdf(path):
-    doc = pymupdf.open()
-    doc.new_page()
-    doc.set_toc([[1, "Plain", 1]])
-    doc.save(str(path))
-    doc.close()
+    write_pdf(path, toc=[(1, "Plain", 1)])
 
 
 # --------------------------- extract_outline ---------------------------
@@ -97,7 +88,7 @@ def test_load_prompts_once_and_unlocks(qapp, tmp_path):
     assert view._password == PWD
     assert view.page_count() == 1
     assert view._render_backend_ready is True
-    # The accepted password also unlocks the pymupdf-backed outline.
+    # The accepted password also unlocks the outline reader.
     assert view.outline() == TOC0
 
 

@@ -311,11 +311,9 @@ _RAW_PDF_EXPORT = (
 
 def _tounicode_text(pdf: Path) -> str:
     """Text as extractors that ignore /ActualText (pypdf and others) see it."""
-    import fitz
+    from tests.pdf_fixtures import pdf_page_texts
 
-    flags = fitz.TEXTFLAGS_TEXT | fitz.TEXT_IGNORE_ACTUALTEXT
-    with fitz.open(pdf) as document:
-        return "".join(page.get_text(flags=flags) for page in document)
+    return "".join(pdf_page_texts(pdf))
 
 
 def _radicals(text: str) -> list[str]:

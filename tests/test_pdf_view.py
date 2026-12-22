@@ -1,4 +1,4 @@
-"""Tests for PDF outline extraction (PyMuPDF-backed, no Qt widget needed)."""
+"""Tests for PDF outline extraction (no Qt widget needed)."""
 
 from pathlib import Path
 
@@ -6,9 +6,8 @@ import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QImage, QWheelEvent
 
-pymupdf = pytest.importorskip("pymupdf")
-
 from app.pdf_view import PdfView, extract_outline
+from tests.pdf_fixtures import write_pdf
 
 
 def _paint_one_completed_raster(view: PdfView) -> None:
@@ -55,18 +54,11 @@ def _wheel_event(
 @pytest.fixture
 def sample_pdf(tmp_path):
     path = tmp_path / "sample.pdf"
-    doc = pymupdf.open()
-    for _ in range(3):
-        doc.new_page()
-    doc.set_toc(
-        [
-            [1, "Chapter 1", 1],
-            [2, "Section 1.1", 2],
-            [1, "Chapter 2", 3],
-        ]
+    write_pdf(
+        path,
+        pages=3,
+        toc=[(1, "Chapter 1", 1), (2, "Section 1.1", 2), (1, "Chapter 2", 3)],
     )
-    doc.save(str(path))
-    doc.close()
     return path
 
 
@@ -81,10 +73,7 @@ def test_outline_extraction(sample_pdf):
 
 def test_outline_empty_when_no_toc(tmp_path):
     path = tmp_path / "plain.pdf"
-    doc = pymupdf.open()
-    doc.new_page()
-    doc.save(str(path))
-    doc.close()
+    write_pdf(path)
     assert extract_outline(path) == []
 
 

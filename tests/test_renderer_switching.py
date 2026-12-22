@@ -441,8 +441,9 @@ def test_real_large_document_uses_bounded_file_navigation_and_keeps_relative_ass
 def test_real_partial_export_waits_for_file_backed_full_page_and_temp_cleanup(
     qapp, tmp_path, monkeypatch
 ):
-    import fitz
     from PySide6.QtCore import QCoreApplication, QEvent
+
+    from tests.pdf_fixtures import pdf_text
 
     path = tmp_path / "controlled.md"
     path.write_text("# Complete", encoding="utf-8")
@@ -469,10 +470,9 @@ def test_real_partial_export_waits_for_file_backed_full_page_and_temp_cleanup(
     view._on_file_render_ready(generation, path, full, [])
     _wait_until(qapp, lambda: bool(exported), timeout=15)
     assert exported == [(str(output), True)]
-    with fitz.open(output) as pdf:
-        text = "".join(page.get_text() for page in pdf)
-        assert "Complete sentinel" in text
-        assert "Partial only" not in text
+    text = pdf_text(output)
+    assert "Complete sentinel" in text
+    assert "Partial only" not in text
     temporary_paths = [Path(item.fileName()) for item in view._html_files]
     assert temporary_paths and all(item.exists() for item in temporary_paths)
     view.deactivate()
