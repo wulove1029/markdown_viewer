@@ -120,6 +120,16 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 02:40 — Wave 4.2A PDF 閱讀升級與 SVG use 限制〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。分支自 `main` 的 `99eb5f6`。
+- PDF 閱讀狀態集中在 `app/pdf_view.py`，幾何、夜間色彩、閱讀尺、偏好、縮圖、智慧跳轉與預覽卡片分別在 `app/pdf_page_transform.py`、`app/pdf_night.py`、`app/pdf_ruler.py`、`app/pdf_reading_prefs.py`、`app/pdf_thumbnails.py`、`app/pdf_smart_jump.py`、`app/pdf_jump_preview.py`。未改 `app/window.py`。
+- 夜間模式在繪製路徑做反相或暖色，保留圖片色彩時於背景重算可見頁；閱讀尺以 `Alt+R` 與按鈕切換。縮圖側欄只渲染可見列。雙頁、90° 旋轉與裁白邊共用座標轉換，搜尋與選取仍對回頁面點座標。智慧跳轉以 `load_pymupdf()` 掃描 Figure／Table／文獻／章節，缺少 PyMuPDF 時回空結果。
+- `assets/reading_logic.js` 的 SVG `<use>` 只保留 `#` 片段參照。
+- **驗證**（Linux／Python 3.12.3；專案與 CI 目標為 3.13）：`ruff check .` 通過。`mypy --platform win32` 對新增模組無誤；完整設定仍報既有的 `app/diagnostics.py:72`。`pytest` 涵蓋 `tests/test_pdf_*.py`、`tests/test_pymupdf_loader.py`、`tests/test_preview_reading.py`、`tests/test_security_untrusted_markdown.py`、`tests/test_renderer_page_rotation.py`、`tests/test_accessibility.py` → 586 passed, 37 skipped。
+**→ 下一棒**：無，待 CI 與使用者審閱；不要合併。
+
 ### 2026-12-22 09:24 — 閱讀頁朗讀與同步標示〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
