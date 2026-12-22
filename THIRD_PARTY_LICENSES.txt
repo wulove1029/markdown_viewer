@@ -10,11 +10,12 @@ markdown_viewer.spec, and the files actually present under assets/.
 Windows 安裝程式）。版本取自 requirements.lock（Windows x64 / CPython 3.13）、
 markdown_viewer.spec，以及 assets/ 內實際存在的檔案。
 
-Build-only tools (PyInstaller, pytest, ruff, mypy, Pillow used by
-tools/build_icon.py) are not listed as runtime components.
+Build-only tools (PyInstaller, pytest, ruff, mypy) are not listed as
+runtime components. Pillow is a runtime dependency of the PDF stack
+and is listed in section 2.
 
-僅用於建置的工具（PyInstaller、pytest、ruff、mypy，以及 tools/build_icon.py
-使用的 Pillow）不列為執行期元件。
+僅用於建置的工具（PyInstaller、pytest、ruff、mypy）不列為執行期元件。
+Pillow 是 PDF 堆疊的執行期相依套件，列於第 2 節。
 
 ================================================================
 1. Qt / PySide6 / Shiboken6  —  LGPL-3.0
@@ -62,22 +63,118 @@ Shiboken 以獨立 DLL 動態連結並與主程式並列，未靜態連結、未
 完整授權條文隨軟體安裝於 licenses\LGPL-3.0.txt 與 licenses\GPL-3.0.txt。
 
 ================================================================
-2. PyMuPDF / MuPDF  —  AGPL-3.0 OR Artifex commercial license
+2. PDF stack  —  pypdfium2 / pypdf and runtime dependencies
 ================================================================
-Component: pymupdf 1.28.2 (MuPDF engine)
-License: Dual Licensed — GNU Affero General Public License 3.0 or Artifex
-Commercial License.
+Versions below match requirements.lock (Windows x64 / CPython 3.13)
+and the installed package metadata for those pins.
 
-PyMuPDF is imported at runtime for PDF outline, annotation, and related
-features. Closed-source commercial distribution of an application that
-includes AGPL PyMuPDF is not permitted unless a commercial license is
-obtained from Artifex, or the combined work is offered under AGPL-3.0 with
-corresponding source. See https://pymupdf.io/licensing and
-https://artifex.com/licensing.
+  pypdfium2 5.16.0                 Apache-2.0 OR BSD-3-Clause
+  pypdfium2_raw (PDFium            BSD-3-Clause, plus PDFium bundled
+    161.0.8216.0 / pdfium.dll,       third-party licenses listed below
+    bundled with pypdfium2 5.16.0)
+  pypdf 7.4.2                      BSD-3-Clause
+  cryptography 51.0.1              Apache-2.0 OR BSD-3-Clause
+  cffi 2.1.1                       MIT-0 (MIT No Attribution)
+  pycparser 3.12                   BSD-3-Clause
+  Pillow 12.3.0                    MIT-CMU
 
-PyMuPDF 於執行期用於 PDF 大綱、註解等功能。若以閉源方式商業散布且包含
-AGPL 版 PyMuPDF，須先取得 Artifex 商業授權，或將組合作品依 AGPL-3.0
-提供對應原始碼。
+pypdfium2 5.16.0 and pypdfium2_raw
+  Homepage: https://github.com/pypdfium2-team/pypdfium2
+  Package metadata license: BSD-3-Clause, Apache-2.0, dependency licenses
+  SPDX for the Python bindings: Apache-2.0 OR BSD-3-Clause
+  Copyright: pypdfium2-team and contributors
+
+  pypdfium2 is imported at runtime for PDF rendering, word boxes,
+  geometry, and fragment rasterization. pypdfium2_raw is the companion
+  package shipped inside the pypdfium2 distribution: it contains the
+  ctypes bindings and the PDFium shared library (pdfium.dll on Windows).
+  markdown_viewer.spec collects pypdfium2 / pypdfium2_raw data files and
+  the PDFium dynamic library.
+
+  The Windows x64 wheel pypdfium2-5.16.0-py3-none-win_amd64.whl reports
+  PDFium 161.0.8216.0 (origin: sourcebuild-toolchained). PDFium is
+  Copyright 2014 The PDFium Authors and is redistributed under a
+  BSD-3-Clause license. Neither the name of Google Inc. nor the names of
+  its contributors may be used to endorse or promote products derived
+  from this software without specific prior written permission.
+
+  PDFium binary distributions must also carry the licenses of libraries
+  bundled with PDFium. The pypdfium2 5.16.0 wheel ships those notices in
+  pypdfium2-5.16.0.dist-info/licenses/BUILD_LICENSES/. Components covered
+  by that directory include:
+
+    PDFium                         BSD-3-Clause
+    pdfium-binaries                MIT (Copyright 2014-2026 Benoit Blanchon)
+    Abseil                         Apache-2.0
+    Highway                        Apache-2.0
+    dragonbox                      Apache-2.0 with LLVM Exceptions; Boost Software License 1.0
+    Anti-Grain Geometry 2.3        permissive AGG license (Maxim Shemanarev)
+    FreeType                       FreeType Project License
+                                   Portions of this software are copyright (c) The FreeType
+                                   Project (www.freetype.org). All rights reserved.
+    HarfBuzz                       Old MIT
+    ICU                            Unicode License V3
+    Little CMS                     MIT
+    libjpeg-turbo                  IJG License and BSD-3-Clause
+    OpenJPEG                       BSD-2-Clause
+    libpng                         libpng License
+    LibTIFF                        libtiff license
+    libyuv                         BSD-3-Clause
+    zlib                           zlib License
+    simdutf                        MIT
+    fast_float                     MIT
+    Brotli                         MIT
+    LLVM libc                      Apache-2.0 with LLVM Exceptions
+    V8 / XFA helpers               BSD-3-Clause, MIT, and related notices
+                                   shipped in BUILD_LICENSES/v8_xfa/
+
+  The same wheel also contains BUILD_LICENSES entries used by other
+  platforms (Android, musl, libgcc/libstdc++). The Windows package ships
+  pdfium.dll. Full PDFium and third-party license texts are the files
+  distributed with the pypdfium2 wheel under
+  pypdfium2-5.16.0.dist-info/licenses/.
+
+pypdfium2 與 pypdfium2_raw 於執行期用於 PDF 渲染、詞框、幾何與片段點陣化。
+Windows 套件隨附 pdfium.dll。pypdfium2 採 Apache-2.0 或 BSD-3-Clause；
+PDFium 採 BSD-3-Clause，並須一併保留 PDFium 所附第三方授權聲明。
+
+pypdf 7.4.2
+  License: BSD-3-Clause
+  Copyright (c) 2006-2008 Mathieu Fenniak
+  Some contributions copyright (c) 2007 Ashish Kulkarni
+  Some contributions copyright (c) 2014 Steve Witham
+  Homepage: https://github.com/py-pdf/pypdf
+  pypdf is imported at runtime for PDF outline, links, encryption, and
+  embedded annotation read/write.
+
+cryptography 51.0.1
+  License: Apache-2.0 OR BSD-3-Clause
+  Copyright: The Python Cryptographic Authority and individual contributors
+  Homepage: https://github.com/pyca/cryptography
+  This distribution may use either license option. cryptography is a
+  runtime dependency used for PDF encryption support and pulls in cffi
+  and pycparser.
+
+cffi 2.1.1
+  License-Expression metadata: MIT-0
+  LICENSE file: MIT No Attribution
+  Authors: Armin Rigo, Maciej Fijalkowski
+  Homepage: https://cffi.readthedocs.io/
+
+pycparser 3.12
+  License: BSD-3-Clause
+  Copyright (c) 2008-2027 Eli Bendersky
+  Homepage: https://github.com/eliben/pycparser
+
+Pillow 12.3.0
+  License: MIT-CMU (Historical Permission Notice and Disclaimer)
+  Copyright (c) 1997-2011 Secret Labs AB
+  Copyright (c) 1995-2011 Fredrik Lundh and contributors
+  Copyright (c) 2010 Jeffrey 'Alex' Clark and contributors
+  Homepage: https://python-pillow.github.io
+  Pillow is imported at runtime when pypdfium2 bitmaps are converted
+  through PIL (app/pdf_engine.py). Pillow wheels also bundle imaging
+  libraries under their own notices in the Pillow LICENSE file.
 
 ================================================================
 3. Other runtime Python packages
@@ -87,6 +184,13 @@ mdit-py-plugins 0.6.1         MIT
 mdurl 0.1.2                   MIT
 linkify-it-py 2.2.0           MIT
 Pygments 2.21.0               BSD-2-Clause
+pypdfium2 5.16.0              Apache-2.0 OR BSD-3-Clause  (see section 2)
+pypdfium2_raw                 BSD-3-Clause + PDFium third-party licenses
+pypdf 7.4.2                   BSD-3-Clause
+cryptography 51.0.1           Apache-2.0 OR BSD-3-Clause
+cffi 2.1.1                    MIT-0
+pycparser 3.12                BSD-3-Clause
+Pillow 12.3.0                 MIT-CMU
 python-docx 1.2.0             MIT
 python-pptx 1.0.2             MIT
 lxml 6.1.3                    BSD-3-Clause
@@ -239,8 +343,43 @@ purpose with or without fee is hereby granted, provided that the above
 copyright notice and this permission notice appear in all copies.
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
 
+----- MIT No Attribution (MIT-0, cffi) -----
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+----- MIT-CMU (Pillow) -----
+Permission to use, copy, modify and distribute this software and its
+documentation for any purpose and without fee is hereby granted, provided
+that the above copyright notice appears in all copies, and that both that
+copyright notice and this permission notice appear in supporting
+documentation, and that the name of Secret Labs AB or the author not be
+used in advertising or publicity pertaining to distribution of the software
+without specific, written prior permission.
+
+SECRET LABS AB AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.
+IN NO EVENT SHALL SECRET LABS AB OR THE AUTHOR BE LIABLE FOR ANY SPECIAL,
+INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE
+OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
+Apache-2.0: https://www.apache.org/licenses/LICENSE-2.0
 Full license texts for Vditor, highlight.js, Mermaid, and KaTeX / KaTeX fonts
 are installed beside those assets. The official GNU LGPL-3.0 and GPL-3.0
 texts required by LGPL-3.0 Section 4(b) are installed at
-licenses/LGPL-3.0.txt and licenses/GPL-3.0.txt. The PyMuPDF AGPL-3.0 text
-is available from the upstream projects listed above.
+licenses/LGPL-3.0.txt and licenses/GPL-3.0.txt. PDFium and pypdfium2
+license texts are those shipped with the pypdfium2 wheel under
+pypdfium2-5.16.0.dist-info/licenses/.

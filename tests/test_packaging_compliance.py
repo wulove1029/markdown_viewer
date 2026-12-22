@@ -46,8 +46,18 @@ def test_third_party_notices_cover_runtime_components():
         "0.16.11",
         "SIL",
         "OFL",
-        "PyMuPDF",
-        "AGPL-3.0",
+        "pypdfium2",
+        "pypdfium2_raw",
+        "pypdf 7.4.2",
+        "cryptography",
+        "cffi",
+        "pycparser",
+        "Pillow",
+        "PDFium",
+        "BSD-3-Clause",
+        "Apache-2.0",
+        "MIT-0",
+        "MIT-CMU",
         "markdown-it-py",
         "Pygments",
         "python-docx",
@@ -59,6 +69,9 @@ def test_third_party_notices_cover_runtime_components():
     )
     for token in required:
         assert token in text, token
+    lowered = text.lower()
+    for banned in ("pymupdf", "agpl", "artifex", "fitz"):
+        assert banned not in lowered, banned
 
 
 def test_official_gnu_license_texts_are_bundled():
