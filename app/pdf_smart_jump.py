@@ -299,20 +299,31 @@ def words_from_fitz_page(page) -> list[TextWord]:
 
 
 def scan_document_targets(
-    path: str | Path, password: str = ""
+    path: str | Path, password: str = "", cancel=None
 ) -> dict[tuple[str, str], JumpTarget]:
-    """Scan captions and headings. Returns {} when PyMuPDF cannot open the file."""
+    """Scan captions and headings. Returns {} when PyMuPDF cannot open the file.
+
+    Pages are indexed one at a time so a long document does not keep every
+    word box in memory. A set *cancel* event stops the scan between pages.
+    """
     fitz = load_pymupdf()
     if fitz is None or not path:
         return {}
+    index: dict[tuple[str, str], JumpTarget] = {}
     try:
         with fitz.open(str(path)) as document:
             if document.needs_pass and not document.authenticate(password or ""):
                 return {}
-            pages = [words_from_fitz_page(document[index]) for index in range(document.page_count)]
+            for page_index in range(document.page_count):
+                if cancel is not None and cancel.is_set():
+                    return {}
+                for target in targets_from_words(
+                    words_from_fitz_page(document[page_index]), page_index
+                ):
+                    index.setdefault((target.kind, target.label), target)
     except Exception:
         return {}
-    return index_targets(pages)
+    return index
 
 
 def page_words(path: str | Path, page: int, password: str = "") -> list[TextWord]:

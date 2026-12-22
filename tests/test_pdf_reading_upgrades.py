@@ -225,6 +225,20 @@ def test_smart_jump_scan_and_preview_use_pymupdf(tmp_path):
     assert png is not None and png.startswith(b"\x89PNG")
 
 
+def test_smart_jump_scan_stops_when_cancelled(tmp_path):
+    from threading import Event
+
+    path = tmp_path / "cancel.pdf"
+    document = pymupdf.open()
+    page = document.new_page(width=300, height=400)
+    page.insert_text((40, 60), "Figure 1. Apparatus", fontsize=14)
+    document.save(path)
+    document.close()
+    cancel = Event()
+    cancel.set()
+    assert scan_document_targets(path, cancel=cancel) == {}
+
+
 def test_smart_jump_falls_back_when_pymupdf_missing(monkeypatch, tmp_path):
     monkeypatch.setattr("app.pdf_smart_jump.load_pymupdf", lambda: None)
     assert scan_document_targets(tmp_path / "missing.pdf") == {}

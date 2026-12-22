@@ -45,7 +45,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QImage, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtPdf import QPdfDocument, QPdfSearchModel
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
@@ -236,6 +236,97 @@ class _PdfEmbeddedAnnotationsTask(QRunnable):
         entries = ([] if self.cancel.is_set()
                    else extract_embedded_annotations(self.path, self.password))
         self.report(self.generation, self.path, entries)
+
+
+class _PdfJumpScanTask(QRunnable):
+    """Index figure, table, citation, and section targets off the GUI thread.
+
+    The task keeps only ``report`` (``WorkerRelay.emit``) and plain values.
+    A nested ``QRunnable`` that closes over the relay has left other pool
+    jobs alive after ``run()`` returned.
+    """
+
+    def __init__(self, generation: int, path: Path, password: str, cancel: Event, report):
+        super().__init__()
+        self.generation = generation
+        self.path = path
+        self.password = password
+        self.cancel = cancel
+        self.report = report
+
+    def run(self):
+        targets = (
+            {}
+            if self.cancel.is_set()
+            else scan_document_targets(self.path, self.password, self.cancel)
+        )
+        self.report("targets", self.generation, self.path, targets)
+
+
+class _PdfJumpWordsTask(QRunnable):
+    """Extract one page's words for smart-jump hit testing off the GUI thread."""
+
+    def __init__(
+        self, generation: int, path: Path, password: str, page: int, cancel: Event, report
+    ):
+        super().__init__()
+        self.generation = generation
+        self.path = path
+        self.password = password
+        self.page = page
+        self.cancel = cancel
+        self.report = report
+
+    def run(self):
+        words = (
+            []
+            if self.cancel.is_set()
+            else page_words(self.path, self.page, self.password)
+        )
+        self.report("hits", self.generation, self.page, words)
+
+
+class _PdfJumpPreviewTask(QRunnable):
+    """Render the smart-jump preview band off the GUI thread."""
+
+    def __init__(
+        self,
+        generation: int,
+        path: Path,
+        password: str,
+        page: int,
+        y: float,
+        title: str,
+        anchor: QPoint,
+        report,
+    ):
+        super().__init__()
+        self.generation = generation
+        self.path = path
+        self.password = password
+        self.page = page
+        self.y = y
+        self.title = title
+        self.anchor = QPoint(anchor)
+        self.report = report
+
+    def run(self):
+        png = render_target_png(self.path, self.page, self.y, password=self.password)
+        self.report("preview", self.generation, png, self.title, self.anchor)
+
+
+class _PdfNightRecolorTask(QRunnable):
+    """Recolor one rendered page for preserve-image night modes off the GUI thread."""
+
+    def __init__(self, token, image: QImage, mode: str, report):
+        super().__init__()
+        self.token = token
+        self.image = image
+        self.mode = mode
+        self.report = report
+
+    def run(self):
+        self.report(self.token, recolor_image(self.image, self.mode))
 
 
 class PdfView(QAbstractScrollArea):
@@ -533,9 +624,11 @@ class PdfView(QAbstractScrollArea):
         self._load_generation += 1
         for task in (*self._outline_tasks.values(), *self._embedded_annotations_tasks.values()):
             task.cancel.set()
+        self._cancel_jump_work()
         self._outline_submit_timer.stop()
         self._outline_submit_generation = -1
         self._embedded_annotations_submit_timer.stop()
+        self._jump_scan_timer.stop()
         # Reuse a previously-accepted password when reloading the same file, so a
         # reload (button / external change) of an unlocked PDF doesn't re-prompt.
         candidate = self._password if path == self._path else ""
@@ -663,6 +756,7 @@ class PdfView(QAbstractScrollArea):
         """Close native document caches without waiting on raster worker threads."""
         for task in (*self._outline_tasks.values(), *self._embedded_annotations_tasks.values()):
             task.cancel.set()
+        self._cancel_jump_work()
         self._geometry_timer.stop()
         self._resize_layout_timer.stop()
         self._resize_anchor = None
@@ -670,6 +764,7 @@ class PdfView(QAbstractScrollArea):
         self._render_idle_timer.stop()
         self._outline_submit_timer.stop()
         self._embedded_annotations_submit_timer.stop()
+        self._jump_scan_timer.stop()
         shutdown = getattr(self._render_scheduler, "shutdown", None)
         if shutdown is not None:
             shutdown()
@@ -3085,12 +3180,22 @@ class PdfView(QAbstractScrollArea):
         self._jump_anchor = QPoint()
         self._jump_target: JumpTarget | None = None
         self._hover_hit = None
+        self._jump_cancel = Event()
+        self._jump_tasks: list[QRunnable] = []
+        self._jump_hit_pending: set[int] = set()
+        self._pending_jump_click: QPoint | None = None
+        self._night_tasks: list[QRunnable] = []
         self._jump_relay = WorkerRelay(self, self._on_jump_worker)
         self._night_relay = WorkerRelay(self, self._on_night_ready)
         self._hover_timer = QTimer(self)
         self._hover_timer.setSingleShot(True)
         self._hover_timer.setInterval(280)
         self._hover_timer.timeout.connect(self._open_hover_preview)
+        # Outline extraction is deferred until after the first paint. Starting a
+        # second pool job inside load() has left unrelated QRunnable tasks alive.
+        self._jump_scan_timer = QTimer(self)
+        self._jump_scan_timer.setSingleShot(True)
+        self._jump_scan_timer.timeout.connect(self._submit_jump_scan)
         self._thumbs = PdfThumbnailSidebar(self)
         self._thumbs.page_activated.connect(self.jump_to_page)
         self._thumbs.hide()
@@ -3517,18 +3622,17 @@ class PdfView(QAbstractScrollArea):
             return
         self._night_pending.add(token)
         copied = image.copy()
-        mode = self._night_mode
-        relay = self._night_relay
-
-        class _Task(QRunnable):
-            def run(self_inner):
-                relay.emit(token, recolor_image(copied, mode))
+        task = _PdfNightRecolorTask(token, copied, self._night_mode, self._night_relay.emit)
+        self._night_tasks.append(task)
 
         from . import background_jobs
 
-        background_jobs.pool().start(_Task(), -1)
+        background_jobs.pool().start(task, -1)
 
     def _on_night_ready(self, token, image) -> None:
+        self._night_tasks = [
+            task for task in self._night_tasks if getattr(task, "token", None) != token
+        ]
         self._night_pending.discard(token)
         key, mode, generation = token
         if generation != self._load_generation or mode != self._night_mode:
@@ -3718,30 +3822,96 @@ class PdfView(QAbstractScrollArea):
         self._jump_preview.apply_theme(theme)
         self._ruler_button.setChecked(self._ruler_enabled)
 
-    def _start_jump_scan(self) -> None:
-        generation = self._load_generation
-        path = self._path
-        password = self._password
-        relay = self._jump_relay
+    def _cancel_jump_work(self) -> None:
+        cancel = getattr(self, "_jump_cancel", None)
+        if cancel is not None:
+            cancel.set()
+        if hasattr(self, "_jump_hit_pending"):
+            self._jump_hit_pending.clear()
+        if hasattr(self, "_pending_jump_click"):
+            self._pending_jump_click = None
+        timer = getattr(self, "_jump_scan_timer", None)
+        if timer is not None:
+            timer.stop()
 
-        class _Task(QRunnable):
-            def run(self_inner):
-                targets = scan_document_targets(path, password) if path else {}
-                relay.emit("targets", generation, path, targets)
+    def _start_jump_scan(self) -> None:
+        if not self._path:
+            return
+        self._cancel_jump_work()
+        self._jump_cancel = Event()
+        self._jump_scan_generation = self._load_generation
+        self._jump_scan_timer.start(0)
+
+    def _submit_jump_scan(self) -> None:
+        if (
+            not self._path
+            or self._jump_scan_generation != self._load_generation
+            or self._jump_cancel.is_set()
+        ):
+            return
+        task = _PdfJumpScanTask(
+            self._load_generation,
+            self._path,
+            self._password,
+            self._jump_cancel,
+            self._jump_relay.emit,
+        )
+        self._jump_tasks.append(task)
 
         from . import background_jobs
 
-        background_jobs.pool().start(_Task(), -1)
+        background_jobs.pool().start(task, -1)
 
     def _on_jump_worker(self, kind, *payload) -> None:
         if kind == "targets":
             generation, path, targets = payload
+            self._jump_tasks = [
+                task
+                for task in self._jump_tasks
+                if not (
+                    isinstance(task, _PdfJumpScanTask) and task.generation == generation
+                )
+            ]
             if generation != self._load_generation or path != self._path:
                 return
             self._jump_targets = targets
             return
+        if kind == "hits":
+            generation, page, words = payload
+            self._jump_hit_pending.discard(page)
+            self._jump_tasks = [
+                task
+                for task in self._jump_tasks
+                if not (isinstance(task, _PdfJumpWordsTask) and task.page == page)
+            ]
+            if generation != self._load_generation:
+                return
+            self._jump_words[page] = words
+            self._jump_hits[page] = parse_reference_words(words, page)
+            if self._hover_hit is None and self._smart_jump:
+                cursor = self.viewport().mapFromGlobal(QCursor.pos())
+                if self.viewport().rect().contains(cursor):
+                    _hit, target = self._reference_under(cursor)
+                    if target is not None:
+                        self._hover_hit = (target, QPoint(cursor))
+                        self._hover_timer.start()
+            pending = self._pending_jump_click
+            if pending is not None:
+                self._pending_jump_click = None
+                _hit, target = self._reference_under(pending)
+                if target is not None:
+                    self._open_jump_preview(target, pending)
+            return
         if kind == "preview":
             generation, png, title, anchor = payload
+            self._jump_tasks = [
+                task
+                for task in self._jump_tasks
+                if not (
+                    isinstance(task, _PdfJumpPreviewTask)
+                    and task.generation == generation
+                )
+            ]
             if generation != self._load_generation or not self._jump_preview:
                 return
             pixmap = QPixmap()
@@ -3752,13 +3922,23 @@ class PdfView(QAbstractScrollArea):
     def _ensure_page_hits(self, page: int):
         if page in self._jump_hits:
             return self._jump_hits[page]
-        if not self._path:
+        if not self._path or page in self._jump_hit_pending:
             return []
-        words = page_words(self._path, page, self._password)
-        self._jump_words[page] = words
-        hits = parse_reference_words(words, page)
-        self._jump_hits[page] = hits
-        return hits
+        self._jump_hit_pending.add(page)
+        task = _PdfJumpWordsTask(
+            self._load_generation,
+            self._path,
+            self._password,
+            page,
+            self._jump_cancel,
+            self._jump_relay.emit,
+        )
+        self._jump_tasks.append(task)
+
+        from . import background_jobs
+
+        background_jobs.pool().start(task, -1)
+        return []
 
     def _reference_under(self, pos):
         page, point = self._pos_to_page(pos)
@@ -3778,6 +3958,11 @@ class PdfView(QAbstractScrollArea):
             return False
         if not alt:
             return False
+        page, _point = self._pos_to_page(pos)
+        if page is not None and page not in self._jump_hits:
+            self._pending_jump_click = QPoint(pos)
+            self._ensure_page_hits(page)
+            return True
         _hit, target = self._reference_under(pos)
         if target is None:
             return False
@@ -3811,20 +3996,21 @@ class PdfView(QAbstractScrollArea):
         if not self._path:
             self._show_jump_preview(title, QPixmap(), pos)
             return
-        generation = self._load_generation
-        path = self._path
-        password = self._password
-        relay = self._jump_relay
-        anchor = QPoint(pos)
-
-        class _Task(QRunnable):
-            def run(self_inner):
-                png = render_target_png(path, target.page, target.y, password=password)
-                relay.emit("preview", generation, png, title, anchor)
+        task = _PdfJumpPreviewTask(
+            self._load_generation,
+            self._path,
+            self._password,
+            target.page,
+            target.y,
+            title,
+            pos,
+            self._jump_relay.emit,
+        )
+        self._jump_tasks.append(task)
 
         from . import background_jobs
 
-        background_jobs.pool().start(_Task(), -1)
+        background_jobs.pool().start(task, -1)
 
     def _show_jump_preview(self, title: str, pixmap: QPixmap, anchor: QPoint) -> None:
         self._jump_preview.show_target(title, pixmap)
