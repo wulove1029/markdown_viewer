@@ -20,6 +20,8 @@ a = Analysis(
         ('ICON/icon.ico', 'ICON'),
         ('EULA.txt', '.'),
         ('THIRD_PARTY_LICENSES.txt', '.'),
+        ('licenses/LGPL-3.0.txt', 'licenses'),
+        ('licenses/GPL-3.0.txt', 'licenses'),
     ] + collect_data_files('pptx') + collect_data_files('docx'),
     hiddenimports=[
         'app.render_service',

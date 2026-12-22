@@ -44,13 +44,16 @@ personal use.
 Licensee shall not: (a) copy the software except for backup; (b) rent, lease,
 lend, sell, sublicense, or distribute the software; (c) reverse engineer,
 decompile, or disassemble the software except to the extent applicable law
-prohibits this restriction, and then only to achieve interoperability;
-(d) remove proprietary notices; or (e) use the software to provide a hosted
-service to third parties without a separate written agreement.
+prohibits this restriction, and then only to achieve interoperability. This
+restriction does not apply to modification, replacement, relinking, or
+reverse engineering necessary for debugging such modifications, as permitted
+under LGPL-3.0 Section 4(d) and other applicable third-party open-source
+licenses; (d) remove proprietary notices; or (e) use the software to provide
+a hosted service to third parties without a separate written agreement.
 
 被授權人不得：(a) 除備份外重製本軟體；(b) 出租、出借、出售、再授權或散布
 本軟體；(c) 還原工程、反編譯或反組譯本軟體，但適用法律禁止此限制者除外，
-且僅得以實現互通性為目的；(d) 移除權利標示；或 (e) 未經另訂書面合約，
+且僅得以實現互通性為目的。本限制不適用於依 LGPL-3.0 等第三方開源授權所允許之修改、替換、重新連結，以及為除錯該等修改所必要之反向工程；(d) 移除權利標示；或 (e) 未經另訂書面合約，
 以本軟體向第三人提供託管服務。
 
 4. Ownership / 權利歸屬

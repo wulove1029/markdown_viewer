@@ -26,6 +26,10 @@ def test_installer_is_bilingual_and_shows_the_eula():
     assert '#define MyAppURL "' in script
     assert "EULA.txt" in script
     assert "THIRD_PARTY_LICENSES.txt" in script
+    assert r'Source: "licenses\LGPL-3.0.txt"; DestDir: "{app}\licenses"' in script
+    assert r'Source: "licenses\GPL-3.0.txt"; DestDir: "{app}\licenses"' in script
+    assert (ROOT / "licenses" / "LGPL-3.0.txt").is_file()
+    assert (ROOT / "licenses" / "GPL-3.0.txt").is_file()
     assert (ROOT / "ChineseTraditional.isl").is_file()
     isl = (ROOT / "ChineseTraditional.isl").read_text(encoding="utf-8-sig")
     assert "LanguageName=" in isl

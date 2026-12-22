@@ -22,6 +22,11 @@ def test_eula_is_bilingual_template_with_placeholders():
         "使用者授權合約",
         "LGPL-3.0",
         "THIRD_PARTY_LICENSES.txt",
+        "LGPL-3.0 Section 4(d)",
+        "does not apply to modification, replacement, relinking",
+        "reverse engineering necessary for debugging such modifications",
+        "不適用於依 LGPL-3.0 等第三方開源授權所允許之修改、替換、重新連結，"
+        "以及為除錯該等修改所必要之反向工程",
     ):
         assert token in text
 
@@ -49,9 +54,22 @@ def test_third_party_notices_cover_runtime_components():
         "python-pptx",
         "highlight.js",
         "github-markdown-css",
+        "licenses/LGPL-3.0.txt",
+        "licenses/GPL-3.0.txt",
     )
     for token in required:
         assert token in text, token
+
+
+def test_official_gnu_license_texts_are_bundled():
+    lgpl = (ROOT / "licenses" / "LGPL-3.0.txt").read_text(encoding="utf-8")
+    gpl = (ROOT / "licenses" / "GPL-3.0.txt").read_text(encoding="utf-8")
+    assert "GNU LESSER GENERAL PUBLIC LICENSE" in lgpl
+    assert "Version 3, 29 June 2007" in lgpl
+    assert "Combined Works" in lgpl
+    assert "GNU GENERAL PUBLIC LICENSE" in gpl
+    assert "Version 3, 29 June 2007" in gpl
+    assert "END OF TERMS AND CONDITIONS" in gpl
 
 
 def test_frontend_license_files_match_bundled_assets():
@@ -80,4 +98,6 @@ def test_pyinstaller_spec_keeps_onedir_lgpl_layout_and_notices():
     assert spec.count("upx=False") >= 2
     assert "EULA.txt" in spec
     assert "THIRD_PARTY_LICENSES.txt" in spec
+    assert "licenses/LGPL-3.0.txt" in spec
+    assert "licenses/GPL-3.0.txt" in spec
     assert "onefile" not in spec.lower()
