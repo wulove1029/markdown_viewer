@@ -120,6 +120,39 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 11:05 — 併入 main 的 PR #29 並補上 Track E 資安與效能補強〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步／安全
+- `origin/main` 前進到 `c4bbd91`（PR #28 與 PR #29）。把該提交合進 `cursor/wave-4.2b-deep-reading-f588`。衝突在 `pyproject.toml` 與 `AI協作/AI_協作進度.md`；`CHANGELOG.md`、`app/i18n.py`、`app/menu_flow.py`、`app/window.py` 由 git 自動合併。mypy 清單同時保留 Wave 4.2C 與 Wave 4.2B 模組。選單同時保留仿生閱讀、縮圖導覽、Portal 與閱讀清單。`Ctrl+Alt+B`／`M`／`E`／`Shift+E` 與既有快捷鍵無衝突。本分支沒有自行改 `app/pdf_view.py` 與 `app/toc.py`。
+- Track E 補強：`app/portal_refs.py` 的參照路徑比照 `app/link_preview.py` 限制在目前資料夾／文件庫，讀取上限 `PORTAL_MAX_FILE_BYTES`，`resolved_portal_path` 在 `resolve()` 後再擋 UNC／裝置路徑。`app/unlinked_mentions.py` 的 `resolved_mention_path` 同樣在解析後重檢。`app/compare_view.py` 的 `_library_markdown_files` 以目錄簽章、2 秒 TTL 與 8000 檔上限快取，避免 `_portal_tick` 每 180 ms 重走文件庫。
+- **驗證**（Linux／Python 3.12.3）：`ruff check .` 通過。`mypy --platform win32` → 47 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_shortcuts.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_reading_session.py` → 217 passed。
+**→ 下一棒**：推送後等 CI。不要合併 PR #27。
+
+### 2026-12-22 10:50 — 併入 main 的 PR #28 並保留 Wave 4.2B〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `origin/main` 前進到 `abd3583`（PR #28，Wave 4.2A PDF 閱讀升級）。把該提交合進 `cursor/wave-4.2b-deep-reading-f588`。實際衝突只在 `AI協作/AI_協作進度.md`；`CHANGELOG.md` 與 `pyproject.toml` 由 git 自動合併。進度紀錄同時保留 Wave 4.2B 與 Wave 4.2A 各節。mypy 清單同時包含 PDF 模組與閱讀清單／未連結提及／Portal。本分支沒有自行改 `app/pdf_view.py` 與 `app/toc.py`，這兩個檔維持 `main` 上 PR #28 的內容。
+- 前一輪 `5e1c0ef` 的 push CI 有一題 `tests/test_wysiwyg_webengine.py::test_editor_theme_picker_is_hit_testable_with_real_pointer_input` 失敗；同一 commit 的 pull_request CI 通過，進度紀錄也記過這題偶發。這次合併會再跑一輪 CI。
+- **驗證**（Linux／Python 3.12.3）：`ruff check .` 通過。`mypy --platform win32` → 44 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_reading_session.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py` → 208 passed。另跑 i18n、快捷鍵、大綱、標題跳轉、閱讀介面、劃詞查詢、無障礙，以及 PDF 閱讀升級／預覽閱讀／PDF 檢視 → 359 passed。
+**→ 下一棒**：推送後等 CI。不要合併 PR #27。
+
+### 2026-12-22 10:35 — 併入 main 的 PR #23 並保留 Wave 4.2B〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `origin/main` 前進到 `8cb4b53`（PR #23）。把該提交合進 `cursor/wave-4.2b-deep-reading-f588`。實際衝突只在 `AI協作/AI_協作進度.md`；`CHANGELOG.md`、`app/menu_flow.py`、`app/window.py` 由 git 自動合併。進度紀錄同時保留 Wave 4.2B 與 PR #23 各節。選單同時保留標題跳轉、閱讀段落聚焦、Portal 與閱讀清單。主視窗同時保留 `_show_heading_jump`／`_toggle_reading_focus` 與閱讀清單、未連結提及、Portal 轉呼叫。本分支沒有再改 `app/pdf_view.py` 與 `app/toc.py`，這兩個檔維持 `main` 上 PR #23 的內容。
+- **驗證**（Linux／Python 3.12.3）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_reading_session.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_i18n.py tests/test_shortcuts.py tests/test_toc.py tests/test_heading_jump.py tests/test_reading_chrome.py tests/test_reading_navigation.py tests/test_selection_lookup.py tests/test_accessibility.py` → 300 passed。
+**→ 下一棒**：推送後等 CI。不要合併 PR #27。
+
+### 2026-12-22 10:22 — Wave 4.2B 閱讀清單、未連結提及與 Portal 參照〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，使用者要求本 session 從 `main` 的 `7c2d8c1`（PR #26）實作並開 PR（不合併），因此直接改工作樹。未改 `app/pdf_view.py` 與 `app/toc.py`。
+- 閱讀清單：`app/reading_list.py` 以 `QSettings` 保存待讀／已讀。進度百分比走 `app/reading_position.py` 的 `reading_progress_percent`，優先用預覽即時比例，其次用新存的 `markdown_reading_progress`，再不然若已記住捲動位置則顯示 1%。閱讀工具新增「閱讀清單」分頁；檢視選單可加入、切換、移除。載入、新增與開啟都走與書籤同級的 UNC／裝置路徑檢查。
+- 未連結提及：`app/unlinked_mentions.py` 以 H1 與檔名 stem 掃描文件庫，遮罩程式碼、Wiki 連結與 Markdown 連結後才算命中。`app/backlinks_panel.py` 分成「已連結反向連結」與「未連結提及」；點提及會開檔並跳到行號。
+- Portal：`app/portal_refs.py` 保存章節綁定。`app/compare_view.py` 可開關自動參照；開啟時捲過綁定區段或文內 `[[note#heading]]`、`#anchor`、註腳／定義參照會跳轉對照窗格，關閉後恢復獨立捲動。
+- **驗證**（Linux／Python 3.12.3；CI 目標 3.13，`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_reading_session.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_i18n.py` → 234 passed。完整套件在這台 Linux 上另有 Watchdog／IPC／CLI 等既有失敗，與本次改動無關。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱。不要合併。
+
 ### 2026-12-22 02:50 — 併入 main 並修正預覽例外洩漏〔已合併＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步／安全

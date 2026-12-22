@@ -14,6 +14,7 @@ from .settings_store import ORG as SETTINGS_ORG
 
 MARKDOWN_READING_POSITIONS_KEY = "markdown_reading_positions"
 MARKDOWN_READING_POSITIONS_LIMIT = 200
+MARKDOWN_READING_PROGRESS_KEY = "markdown_reading_progress"
 _MAX_SCROLL = 50_000_000
 _MAX_PATH_LENGTH = 4096
 _MAX_SIGNATURE_PARTS = 8
@@ -110,8 +111,97 @@ def remember_reading_position(
     _write_positions(positions, settings)
 
 
+def remember_reading_progress(
+    path: str, ratio: float, settings: QSettings | None = None
+) -> None:
+    """Persist the last preview reading ratio (0–1) for *path*."""
+    if not isinstance(path, str) or not path or len(path) > _MAX_PATH_LENGTH:
+        return
+    cleaned = _optional_ratio(ratio)
+    if cleaned is None:
+        return
+    progress = load_reading_progress_map(settings)
+    progress.pop(path, None)
+    progress[path] = cleaned
+    while len(progress) > MARKDOWN_READING_POSITIONS_LIMIT:
+        progress.popitem(last=False)
+    _write_progress(progress, settings)
+
+
+def load_reading_progress(
+    path: str, settings: QSettings | None = None
+) -> float | None:
+    if not isinstance(path, str) or not path:
+        return None
+    return load_reading_progress_map(settings).get(path)
+
+
+def load_reading_progress_map(
+    settings: QSettings | None = None,
+) -> OrderedDict[str, float]:
+    raw = _settings(settings).value(MARKDOWN_READING_PROGRESS_KEY)
+    payload = _json_object(raw)
+    loaded: OrderedDict[str, float] = OrderedDict()
+    if payload is None:
+        return loaded
+    for key, value in payload.items():
+        if not isinstance(key, str) or not key or len(key) > _MAX_PATH_LENGTH:
+            continue
+        ratio = _optional_ratio(value)
+        if ratio is None:
+            continue
+        loaded[key] = ratio
+        if len(loaded) >= MARKDOWN_READING_POSITIONS_LIMIT:
+            break
+    return loaded
+
+
+def reading_progress_percent(
+    path: str,
+    *,
+    live_ratio: float | None = None,
+    settings: QSettings | None = None,
+) -> int:
+    """Return 0–100 using the live preview ratio, then stored progress.
+
+    A remembered scroll without a stored ratio still counts as started (1%)
+    so a document that was opened is not shown as unread.
+    """
+    live = _optional_ratio(live_ratio) if live_ratio is not None else None
+    if live is not None:
+        return int(round(live * 100))
+    stored = load_reading_progress(path, settings)
+    if stored is not None:
+        return int(round(stored * 100))
+    remembered = load_reading_position(path, settings)
+    if remembered is not None and remembered[1] > 0:
+        return 1
+    return 0
+
+
+def migrate_reading_progress(mapping, settings: QSettings | None = None) -> None:
+    if not isinstance(mapping, Mapping) or not mapping:
+        return
+    progress = load_reading_progress_map(settings)
+    changed = False
+    for old_path, new_path in mapping.items():
+        if not isinstance(old_path, str) or old_path not in progress:
+            continue
+        ratio = progress.pop(old_path)
+        changed = True
+        if not isinstance(new_path, str) or not new_path or len(new_path) > _MAX_PATH_LENGTH:
+            continue
+        progress.pop(new_path, None)
+        progress[new_path] = ratio
+    if changed:
+        while len(progress) > MARKDOWN_READING_POSITIONS_LIMIT:
+            progress.popitem(last=False)
+        _write_progress(progress, settings)
+
+
 def migrate_reading_positions(mapping, settings: QSettings | None = None) -> None:
     """Move remembered places when a durable rename commits."""
+    migrate_reading_progress(mapping, settings)
     if not isinstance(mapping, Mapping) or not mapping:
         return
     positions = load_reading_positions(settings)
@@ -141,6 +231,35 @@ def _settings(settings: QSettings | None) -> QSettings:
     if settings is not None:
         return settings
     return QSettings(SETTINGS_ORG, SETTINGS_APP)
+
+
+def _write_progress(
+    progress: OrderedDict[str, float], settings: QSettings | None
+) -> None:
+    payload = {path: ratio for path, ratio in progress.items()}
+    _settings(settings).setValue(
+        MARKDOWN_READING_PROGRESS_KEY,
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+    )
+
+
+def _optional_ratio(value) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            value = float(value)
+        except ValueError:
+            return None
+    if isinstance(value, int):
+        ratio = float(value)
+    elif isinstance(value, float) and math.isfinite(value):
+        ratio = value
+    else:
+        return None
+    if ratio < 0.0 or ratio > 1.0:
+        return None
+    return ratio
 
 
 def _write_positions(
