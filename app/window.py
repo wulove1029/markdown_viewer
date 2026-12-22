@@ -169,6 +169,7 @@ from .toolbar_utilities import (
     ToolbarUtilities,
 )
 from .translate_dialog import TranslationDialog
+from .unlinked_mentions import UnlinkedMention, UnlinkedMentionScan
 from .updater import is_newer_version
 from .url_protocol import suggest_heading
 from .version import VERSION
@@ -372,6 +373,15 @@ class MainWindow(QMainWindow):
         self._link_relay = WorkerRelay(self, self._on_link_build_report)
         self._link_roots_key: tuple[str, ...] | None = None
         self._link_refresh_pending = False
+        # Unlinked mentions of the open note, scanned one at a time. A scan is
+        # in flight until its report is handled, even once cancelled, so one
+        # stuck on an offline share never gets a second thread beside it.
+        self._mentions_scan: UnlinkedMentionScan | None = None
+        self._mentions_pending: UnlinkedMentionScan | None = None  # not started
+        self._mentions_relay = WorkerRelay(self, self._on_mentions_report)
+        self._mentions_key: tuple | None = None  # request behind _mentions
+        self._mentions: list[UnlinkedMention] = []
+        self._mentions_epoch = 0  # bumped when library files may have changed
         self._graph_window: GraphWindow | None = None
         # Focus-triggered library change detection (external edits, git pull,
         # sync tools) -> reuse _refresh_link_index for the rebuild.
@@ -386,8 +396,9 @@ class MainWindow(QMainWindow):
         )
         _app = QCoreApplication.instance()
         if _app is not None:
-            # Quitting without an accepted close (closeEvent stops both scans
+            # Quitting without an accepted close (closeEvent stops the scans
             # only once the close is certain) must not leave threads running.
+            _app.aboutToQuit.connect(self._drop_mentions)
             _app.aboutToQuit.connect(self._shutdown_link_thread)
             _app.aboutToQuit.connect(self._library_watcher.shutdown)
 
@@ -4151,6 +4162,7 @@ QSplitter::handle:hover {{
         self._stop_speech_for_navigation()
         self._text_loader.cancel()
         tag_flow.cancel_metadata(self)
+        self._drop_mentions()
         self._document_load_generation += 1
         self._flush_pdf_zoom_pipeline()
         self._editor.release_buffer_document()
@@ -4264,6 +4276,7 @@ QSplitter::handle:hover {{
         self._stop_speech_for_navigation()
         self._document_load_generation += 1
         tag_flow.cancel_metadata(self)
+        self._drop_mentions()
         self._text_loader.cancel()
         self._renderer.deactivate()
         self._flush_pdf_zoom_pipeline()
@@ -4534,7 +4547,7 @@ QSplitter::handle:hover {{
         return unique
 
     def _link_index_roots(self) -> list[str]:
-        """Root strings for LinkIndexThread, deduplicated; no filesystem access."""
+        """Root strings for the scan threads, deduplicated; no filesystem access."""
         unique: list[str] = []
         seen: set[str] = set()
         for root in self._link_root_candidates():
@@ -4547,6 +4560,8 @@ QSplitter::handle:hover {{
     def _refresh_link_index(self, force: bool = False):
         # GUI thread: strings only.  The thread drops roots that do not exist
         # (an offline share blocks Path.exists) and walks each folder once.
+        if force:
+            self._mentions_epoch += 1
         roots = self._link_index_roots()
         key = tuple(sorted(root.casefold() for root in roots))
         if not force and key == self._link_roots_key:
@@ -4632,31 +4647,94 @@ QSplitter::handle:hover {{
         self._refresh_link_index(force=True)
 
     def _refresh_backlinks(self):
-        if self._current_file and self._current_kind == "markdown":
-            paths = self._link_index.backlinks(self._current_file)
-            setter = getattr(self._panel.backlinks, "set_links", None)
-            if callable(setter):
-                setter(paths, self._unlinked_mentions_for_current())
-            else:
-                self._panel.backlinks.set_backlinks(paths)
-        else:
+        if not (self._current_file and self._current_kind == "markdown"):
+            self._drop_mentions()
             self._panel.backlinks.clear()
+        elif callable(getattr(self._panel.backlinks, "set_links", None)):
+            self._show_links()
+            self._request_mentions()
+        else:
+            self._panel.backlinks.set_backlinks(
+                self._link_index.backlinks(self._current_file)
+            )
 
-    def _unlinked_mentions_for_current(self):
-        from .unlinked_mentions import document_needles, scan_unlinked_mentions
-
-        path = self._current_file
-        if path is None:
-            return []
-        text = None
-        state = (self._tab_state or {}).get(str(path)) or {}
-        document = state.get("editor_document")
-        if isinstance(document, QTextDocument):
-            text = document.toPlainText()
-        needles = document_needles(path, text)
-        return scan_unlinked_mentions(
-            path, self._link_roots(), current_text=text, needles=needles
+    def _show_links(self) -> None:
+        """Show the backlinks with the last mentions found for this document."""
+        self._panel.backlinks.set_links(
+            self._link_index.backlinks(self._current_file),
+            self._mentions if self._is_current_mentions_key(self._mentions_key) else [],
         )
+
+    def _is_current_mentions_key(self, key: tuple | None) -> bool:
+        # Path and load only: a buffer edited since the request is still the
+        # same document, and its next refresh asks for a new scan anyway.
+        return (
+            key is not None
+            and self._current_kind == "markdown"
+            and key[:2] == (str(self._current_file), self._document_load_generation)
+        )
+
+    def _request_mentions(self) -> None:
+        """Scan for unlinked mentions in the background unless already known."""
+        path = str(self._current_file)
+        document = (self._tab_state.get(path) or {}).get("editor_document")
+        if isinstance(document, QTextDocument):
+            # A reload can swap in another buffer that has the same revision.
+            content = ("buffer", id(document), document.revision())
+        else:
+            document = None
+            content = ("file", self._loaded_signature)
+        roots = tuple(self._link_index_roots())
+        key = (path, self._document_load_generation, self._mentions_epoch, roots, content)
+        newest = self._mentions_pending or self._mentions_scan
+        if newest is not None and newest.key == key and not newest.cancel.is_set():
+            return
+        self._cancel_mentions_scan()
+        if key == self._mentions_key:
+            return
+        text = document.toPlainText() if document is not None else None
+        scan = UnlinkedMentionScan(key, path, roots, text, self._mentions_relay.emit)
+        if self._mentions_scan is not None:
+            self._mentions_pending = scan  # starts when the cancelled one reports
+        else:
+            self._start_mentions_scan(scan)
+
+    def _start_mentions_scan(self, scan: UnlinkedMentionScan) -> None:
+        try:
+            scan.start()
+        except RuntimeError:
+            # As in _refresh_link_index: nothing runs, the next refresh retries.
+            log.warning("Could not start the unlinked mention scan", exc_info=True)
+            return
+        self._mentions_scan = scan
+        self._mentions_relay.track(scan.cancel)
+
+    def _on_mentions_report(self, scan, mentions) -> None:
+        if scan is not self._mentions_scan:
+            return
+        self._mentions_scan = None
+        self._mentions_relay.forget(scan.cancel)
+        pending, self._mentions_pending = self._mentions_pending, None
+        if pending is not None:
+            self._start_mentions_scan(pending)
+        elif (
+            mentions is not None  # a failed scan is retried by the next refresh
+            and not scan.cancel.is_set()
+            and self._is_current_mentions_key(scan.key)
+        ):
+            self._mentions_key, self._mentions = scan.key, mentions
+            self._show_links()
+
+    def _cancel_mentions_scan(self) -> None:
+        """Cancel the running scan and drop the waiting one, without waiting."""
+        self._mentions_pending = None
+        if self._mentions_scan is not None:
+            self._mentions_scan.cancel.set()
+
+    def _drop_mentions(self) -> None:
+        """Cancel the mention scan and forget the last result."""
+        self._cancel_mentions_scan()
+        self._mentions_key, self._mentions = None, []
 
     def _open_unlinked_mention(self, path: str, line: int = 1) -> bool:
         """Open an unlinked mention, refusing UNC and device paths first."""
@@ -6421,7 +6499,11 @@ QSplitter::handle:hover {{
             log.warning("Link index build did not stop in time; leaving it to finish")
 
     def _stop_background_scans(self) -> None:
-        """Stop the focus rescan and the link-index rebuild (blocks briefly)."""
+        """Stop the focus rescan and the link-index rebuild (blocks briefly).
+
+        The mention scan is only cancelled, never waited for.
+        """
+        self._drop_mentions()
         self._library_watcher.shutdown()
         self._shutdown_link_thread()
 

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +15,8 @@ from .file_types import MARKDOWN_EXTENSIONS
 from .links import WIKILINK_RE
 from .md_converter import mask_markdown_code
 from .web_security import is_network_path_link
+
+log = logging.getLogger(__name__)
 
 _MAX_FILES = 8000
 _MAX_BYTES = 2 * 1024 * 1024
@@ -121,8 +126,13 @@ def scan_unlinked_mentions(
     *,
     current_text: str | None = None,
     needles: tuple[str, ...] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> list[UnlinkedMention]:
-    """Scan library Markdown for unlinked mentions of the current note."""
+    """Scan library Markdown for unlinked mentions of the current note.
+
+    *should_cancel* is polled while walking and before each file is read; a
+    cancelled scan returns ``[]``.
+    """
     current = resolved_mention_path(current_path)
     if current is None:
         return []
@@ -131,7 +141,9 @@ def scan_unlinked_mentions(
         return []
     current_key = _path_key(current)
     mentions: list[UnlinkedMention] = []
-    for path in _iter_markdown_files(roots):
+    for path in _iter_markdown_files(roots, should_cancel):
+        if should_cancel is not None and should_cancel():
+            return []
         if _path_key(path) == current_key:
             continue
         text = _read_local_text(path)
@@ -147,6 +159,53 @@ def scan_unlinked_mentions(
     return mentions
 
 
+class UnlinkedMentionScan:
+    """Find the unlinked mentions of one document on a daemon thread.
+
+    Holds no Qt object, like ``LinkIndexThread`` in app/window.py. It reports
+    ``(self, mentions)`` exactly once, with None when the scan failed or was
+    cancelled, so its owner never waits for a report that does not come.
+    *key* is the owner's description of the request and is not used here.
+    """
+
+    def __init__(self, key, path: str, roots, text: str | None, report):
+        self.key = key
+        self._path = path
+        self._roots = [str(root) for root in roots]
+        self._text = text
+        self._report = report
+        self.cancel = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="unlinked-mentions", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def is_alive(self) -> bool:
+        return self._thread.is_alive()
+
+    def wait(self, timeout_s: float) -> bool:
+        """Join for at most *timeout_s*; True when the thread has ended."""
+        self._thread.join(timeout_s)
+        return not self._thread.is_alive()
+
+    def _run(self) -> None:
+        mentions = None
+        try:
+            found = scan_unlinked_mentions(
+                self._path,
+                self._roots,
+                current_text=self._text,
+                needles=document_needles(self._path, self._text),
+                should_cancel=self.cancel.is_set,
+            )
+            if not self.cancel.is_set():
+                mentions = found
+        except Exception:
+            log.warning("Unlinked mention scan failed", exc_info=True)
+        finally:
+            self._report(self, mentions)
+
+
 def _line_mentions(line: str, needle: str) -> bool:
     if not line or not needle:
         return False
@@ -156,11 +215,18 @@ def _line_mentions(line: str, needle: str) -> bool:
     return needle.casefold() in line.casefold()
 
 
-def _iter_markdown_files(roots) -> list[Path]:
+def _iter_markdown_files(
+    roots, should_cancel: Callable[[], bool] | None = None
+) -> list[Path]:
+    def cancelled() -> bool:
+        return should_cancel is not None and should_cancel()
+
     files: list[Path] = []
     seen: set[str] = set()
     excluded = load_excluded_folders()
     for root in roots or ():
+        if cancelled():
+            return []
         root_path = resolved_mention_path(root)
         if root_path is None:
             continue
@@ -170,6 +236,8 @@ def _iter_markdown_files(roots) -> list[Path]:
         except OSError:
             continue
         for dirpath, dirnames, filenames in os.walk(root_path):
+            if cancelled():
+                return []
             resolved_dir = resolved_mention_path(dirpath)
             if resolved_dir is None:
                 dirnames[:] = []
@@ -181,10 +249,13 @@ def _iter_markdown_files(roots) -> list[Path]:
             dirnames[:] = [
                 name
                 for name in dirnames
-                if resolved_mention_path(Path(dirpath) / name) is not None
+                if not cancelled()
+                and resolved_mention_path(Path(dirpath) / name) is not None
                 and not should_skip_directory(relative_parent / name, excluded)
             ]
             for filename in filenames:
+                if cancelled():
+                    return []
                 if Path(filename).suffix.lower() not in MARKDOWN_EXTENSIONS:
                     continue
                 path = resolved_mention_path(Path(dirpath) / filename)
