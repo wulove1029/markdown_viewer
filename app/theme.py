@@ -273,6 +273,16 @@ ICONS: dict[str, str] = {
         '<path d="m22 12.33-8.57 3.9a2 2 0 0 1-1.66 0L2 12.33"/>'
         '<path d="m22 17.33-8.57 3.9a2 2 0 0 1-1.66 0L2 17.33"/>'
     ),
+    "play": '<polygon points="6 4 20 12 6 20 6 4"/>',
+    "pause": (
+        '<rect x="6" y="4" width="4" height="16"/>'
+        '<rect x="14" y="4" width="4" height="16"/>'
+    ),
+    "square": '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+    "gauge": (
+        '<path d="m12 14 4-4"/>'
+        '<path d="M3.34 19a10 10 0 1 1 17.32 0"/>'
+    ),
 }
 
 

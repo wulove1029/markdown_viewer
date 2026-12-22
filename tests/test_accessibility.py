@@ -269,6 +269,9 @@ class TestAccessibleNames:
             "a11y.toolbar.wysiwyg_toggle",
             "a11y.toolbar.export",
             "a11y.toolbar.reading_mode",
+            "a11y.toolbar.speech_play",
+            "a11y.toolbar.speech_stop",
+            "a11y.toolbar.speech_rate",
         ]
         for key in toolbar_keys:
             value = label(key, locale)
