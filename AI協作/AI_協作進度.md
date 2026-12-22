@@ -120,6 +120,14 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 02:35 — 併入 main 的閱讀導覽與閱讀紀錄〔已合併〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- `main` 前進到 `8cb4b53`（閱讀導覽 #23，以及閱讀位置／歷史／書籤 #26）。衝突在 `CHANGELOG.md`、`pyproject.toml`、`AI協作/AI_協作進度.md`。兩側條目都保留。
+- `app/pdf_view.py` 與 `app/shortcuts.py` 由 git 自動合併：PDF 右鍵選單保留查字典／維基百科／外部搜尋，閱讀選項子選單仍在；閱讀歷史的 `Alt+Left`／`Alt+Right` 與 PDF 旋轉的 `Ctrl+Alt+Left`／`Ctrl+Alt+Right` 不重疊。
+- **驗證**（Linux／Python 3.12.3；`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` → 41 source files, no issues。`pytest` 涵蓋 PDF、預覽閱讀、安全性、快捷鍵、劃詞查詢、標題跳轉、閱讀紀錄與大綱相關套件 → 639 passed, 37 skipped。
+**→ 下一棒**：推送後等 CI。不要合併。
+
 ### 2026-12-22 02:40 — Wave 4.2A PDF 閱讀升級與 SVG use 限制〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
@@ -129,6 +137,50 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 - `assets/reading_logic.js` 的 SVG `<use>` 只保留 `#` 片段參照。
 - **驗證**（Linux／Python 3.12.3；專案與 CI 目標為 3.13；`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`pytest` 涵蓋 `tests/test_pdf_*.py`、`tests/test_pymupdf_loader.py`、`tests/test_preview_reading.py`、`tests/test_security_untrusted_markdown.py`、`tests/test_renderer_page_rotation.py`、`tests/test_accessibility.py`、`tests/test_shortcuts.py` → 591 passed, 37 skipped。完整 `tests/`（略過會在 WebEngine 收尾 segfault 的 `tests/test_agent_watchdog_qt.py`，該 segfault 在未改的 `main` 上同樣發生）→ 3793 passed, 201 skipped, 67 failed；失敗名單與同一環境的 `main` 完全相同。
 **→ 下一棒**：無，待 CI 與使用者審閱；不要合併。
+
+### 2026-12-22 02:20 — 併入 main 並把閱讀段落聚焦改綁 Ctrl+Alt+G〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 把 `origin/main` 的 `7c2d8c1` 合進 `cursor/phase4-wave-41c-reading-ui-637c`。衝突在 `app/renderer.py`、`CHANGELOG.md`、`AI協作/AI_協作進度.md`。`app/renderer.py` 同時保留 Wave 4.1A 的 `reading_logic.js`／`compose_interaction_js`，以及本分支的 `_reading_focus_enabled` 與 `_reading_chrome_script`。朗讀、預覽閱讀、閱讀位置／歷史／書籤都留著。
+- 朗讀已使用 `Ctrl+Alt+R`。閱讀段落聚焦改綁 `Ctrl+Alt+G`（`app/shortcuts.py` 的 `view.reading_focus`）。`Ctrl+Alt+G` 與 `Ctrl+Alt+M` 在合併前的程式與快捷鍵表都沒有登記；`Ctrl+G` 仍是筆記關聯圖，`Alt+R` 仍是閱讀尺。選單提示由 `command_act` 讀快捷鍵表。
+- **驗證**：`WINDOW_SHORTCUTS` 序列無重複；`find_shortcut_conflicts` 對 `WINDOW_SHORTCUTS` 與 `ALL_SHORTCUTS` 都是空的。`pytest tests/test_shortcuts.py tests/test_toc.py tests/test_heading_jump.py tests/test_reading_chrome.py tests/test_reading_navigation.py tests/test_selection_lookup.py tests/test_menu_flow.py tests/test_speech_reading.py tests/test_preview_reading.py tests/test_reading_session.py tests/test_accessibility.py` → 123 passed。`RUN_WEBENGINE_TESTS=1` 下 `tests/test_annotation_bridge.py` 與兩則捲動還原測試 → 19 passed。
+**→ 下一棒**：推送後等 CI。不要合併 PR #23。
+
+### 2026-12-22 01:35 — 章節麵包屑改為固定定位，避免捲動還原位移〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- CI `webengine (renderer)` 兩案失敗：`tests/test_renderer_switching.py:235` 還原 `scrollY` 900 變成 935；`tests/test_release_validation.py:104` 由 500 變成 535。差 35px，是麵包屑列展開後佔住文件流，捲動錨定把 `scrollY` 往下推。
+- `assets/section_breadcrumb.css` 改為 `position: fixed`（`left`/`right: 0`、`margin: 0`）。`assets/section_breadcrumb.js` 建立列時就設 `position: fixed`。列印仍隱藏。`tests/test_reading_chrome.py` 鎖定注入腳本含 `position: fixed`、不含 `position: sticky`。
+- **驗證**：`QT_QPA_PLATFORM=offscreen RUN_WEBENGINE_TESTS=1 pytest tests/test_renderer_switching.py::test_real_warm_switch_never_loads_placeholder_or_reparses_and_restores_scroll tests/test_release_validation.py::test_long_image_keyboard_scroll_and_escape_return_to_same_reading_position` → 2 passed。
+**→ 下一棒**：等 CI 的 renderer WebEngine 工作重跑。
+
+### 2026-12-22 01:40 — Phase 4 Wave 4.1C 介面、快捷導覽與專注閱讀〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `assets/reading_media.js` 與 `app/session_state.py`。
+- 標題跳轉：`app/heading_jump.py` 的 `HeadingJumpDialog`／`filter_headings`，`app/reading_navigation.py:17` `show_heading_jump` 交給既有 `MainWindow._scroll_to_anchor`。快捷鍵 `Ctrl+Shift+O` 在 `app/shortcuts.py:43`，選單在 `app/menu_flow.py:156`，視窗只轉呼叫 `app/window.py:988`。
+- 大綱：`app/toc.py:54` `visible_entry_indexes` 在篩選時保留上層標題，摺疊狀態於清空篩選後恢復。`TocView` 加上篩選框、全部展開／全部摺疊與摺疊標記。
+- 麵包屑與閱讀段落聚焦：`assets/section_breadcrumb.css`／`.js`、`assets/reading_focus.css`／`.js`，由 `app/reading_chrome.py:72` `boot_script` 注入。`app/renderer.py:1673` `set_reading_focus` 只改目前預覽，不寫工作階段。閱讀段落聚焦後來改綁 `Ctrl+Alt+G`，與朗讀的 `Ctrl+Alt+R`、隱藏介面的 `Ctrl+Alt+F` 分開（`app/shortcuts.py`、`app/window.py:995`）。
+- 劃詞查詢：`app/selection_lookup.py:56` `is_safe_https_url` 只放行字面 `https://`。預覽、編輯器、PDF 右鍵選單在「翻譯選取內容」之後加上查字典、維基百科、外部搜尋。
+- **驗證**（Linux／Python 3.12.3，PySide6 6.12.1，offscreen）：`pytest tests/test_toc.py tests/test_heading_jump.py tests/test_reading_chrome.py tests/test_selection_lookup.py tests/test_reading_navigation.py tests/test_shortcuts.py tests/test_menu_flow.py` → 33 passed。`ruff check` 上述新模組通過。`node --check` 注入腳本語法通過。全套 pytest 在此 Linux 環境另有既有的 Windows 路徑／Qt xcb 子程序失敗，與這次改動的檔案無關。
+**→ 下一棒**：無，待 CI 與使用者審閱；不要合併。
+
+### 2026-12-22 09:55 — 併入 Wave 4.1A 並擋下書籤的 UNC／裝置路徑〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器。使用者要求把 `origin/main` 的 `99eb5f6`（PR #25）合進本分支並補 Track E 檢查，因此直接改工作樹。未改 `app/toc.py` 與 `assets/reading_media.js`。
+- 合併衝突在 `CHANGELOG.md`、`AI協作/AI_協作進度.md`、`app/renderer.py` 的匯入。Wave 4.1A 的預覽閱讀、PR #24 的朗讀，以及本分支的閱讀位置還原都保留。`pyproject.toml` 由 git 自動合併，型別檢查同時含 `preview_reading.py` 與書籤模組。
+- UNC／裝置路徑：`app/reading_bookmarks.py:64` `is_unsafe_bookmark_path` 沿用 `web_security.is_network_path_link`。載入與 `new_bookmark` 走 `app/reading_bookmarks.py:309`；搬移目標走 `:209`。新增在 `app/reading_tools.py:382`，跳轉在 `:430`，真正開啟前再由 `app/window.py:4577` `_open_reading_bookmark` 擋一次，避免 `Path.is_file()` 碰到 `\\host\share`、`//host/share`、`\\?\`、`\\.\`。
+- **驗證**（Linux／Python 3.12.3）：`ruff check .` 通過。`mypy --platform win32` → 34 source files, no issues。`pytest tests/test_reading_session.py` → 19 passed。同一輪加上 `tests/test_preview_reading.py`、`tests/test_window_integration.py`、`tests/test_security_untrusted_markdown.py` → 363 passed，21 skipped；行程在 WebEngine 收尾時 segfault，斷言都已通過。
+**→ 下一棒**：無，待 CI 與使用者審閱。不要自行合併。
+
+### 2026-12-22 09:40 — 併入 main 的朗讀功能並保留 Wave 4.1B〔已實作〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- `main` 在 `a068a2a` 併入閱讀頁朗讀（#24），與本分支在 `CHANGELOG.md`、`pyproject.toml`、`AI協作/AI_協作進度.md` 衝突。兩側條目都保留；`app/window.py`、`app/shortcuts.py`、`app/menu_flow.py` 由 git 自動合併。
+- 朗讀快捷鍵是 `Ctrl+Alt+R`／`S`／`Y`，與閱讀歷史的 `Alt+Left`／`Alt+Right` 不重疊。
+- **驗證**（Linux／Python 3.12.3）：`ruff check .` 通過。`mypy --platform win32` → 33 source files, no issues。`pytest tests/test_reading_session.py tests/test_window_integration.py tests/test_session_restore.py tests/test_accessibility.py tests/test_speech_reading.py tests/test_shortcuts.py tests/test_menu_flow.py` → 258 passed, 1 skipped。
+**→ 下一棒**：無，待 CI 與使用者審閱。不要自行合併。
 
 ### 2026-12-22 09:24 — 閱讀頁朗讀與同步標示〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
@@ -154,6 +206,17 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 - 換檔仍記得偏好：`app/preview_reading.py` 寫入 QSettings；`app/renderer.py:863` 在文件建立時注入，`app/annotation_bridge.py:177` `setReadingPreviewPrefs` 收回頁面更新。`assets/annotations.js:626` 只多一行，把既有 channel 交給這份偏好。
 - **驗證**：`ruff check .` 通過。`mypy app/preview_reading.py` 通過（完整 `mypy` 在此 Linux 上對既有 Windows `ctypes` 呼叫報 9 則，與本次改動無關）。轉換器、渲染器、圖表與 `tests/test_preview_reading.py` 共 299 項通過。其餘套件在這台 Linux 上有 56 項失敗，同一組在未改的 `main` 上也失敗（Windows 啟動路徑、CLI 子行程缺 xcb、網址前綴），不是這次改動造成的。
 **→ 下一棒**：無，待 PR 審閱；不要合併。
+
+### 2026-12-22 01:29 — Phase 4 Wave 4.1B：閱讀位置、時間、歷史與書籤〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `app/toc.py` 與 `assets/reading_media.js`，也未另建可寫 `QTextDocument`。
+- 閱讀位置：`app/reading_position.py:94` 以 `markdown_reading_positions` 存入 `QSettings`（上限 200、壞資料略過）。`app/session_state.py:470` 在視窗建立時綁到 renderer；`app/renderer.py:960` 沿用既有文件簽章，`app/renderer.py:1400` 在沒有分頁捲動值時還原錨點與捲動位置。關閉最後一個分頁時 `show_empty` 會先記住位置。
+- 閱讀時間：`app/reading_time.py:44` 以 CJK 400 字／分鐘、英文 200 詞／分鐘估算，並去掉 front matter、圍欄程式碼與網址。`app/reading_tools.py:219` 把「約 N 分鐘 · 剩餘…」接在「閱讀 xx% · 章節」之後；有開啟中的 `QTextDocument` 時只讀它的文字。
+- 歷史：`app/navigation_history.py:49` 負責後退／前進、截斷 forward、略過連續相同位置。`app/window.py:6215` 在檔案切換、Wiki 連結與章節跳轉前薄轉呼叫。`Alt+Left`／`Alt+Right` 登記在 `app/shortcuts.py:44`（與 `Alt+Backspace` 不重疊），檢視選單有對應項目。
+- 書籤：`app/reading_bookmarks.py` 以 Sioyek／Okular 風格保存名稱、檔案、捲動或頁碼與錨點；閱讀工具「書籤」分頁可新增、重新命名、刪除與跳轉。重新命名搬移時，位置與書籤路徑跟著 `app/session_state.py` 的搬移交易走。
+- **驗證**（Linux／Python 3.12.3；專案與 CI 目標為 3.13）：`ruff check .` 通過。`mypy --platform win32` → 32 source files, no issues。`pytest tests/test_reading_session.py tests/test_window_integration.py tests/test_session_restore.py tests/test_accessibility.py` → 227 passed, 1 skipped。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱；不要自行合併。
 
 ### 2026-12-21 19:30 — 隔離 bump_version 測試的 tag 環境並準備 v1.41.2〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）

@@ -490,6 +490,7 @@ class MainWindow(QMainWindow):
         self._renderer = RendererView(
             on_headings_ready=self._panel.toc.update_headings
         )
+        session_state.bind_markdown_reading_memory(self._renderer)
         self._renderer.content_ready.connect(self._on_preview_content_ready)
         self._renderer.render_failed.connect(self._on_preview_render_failed)
         self._renderer.set_annotation_side_notes_visible(self._side_notes_visible)
@@ -985,6 +986,16 @@ class MainWindow(QMainWindow):
 
     def _toggle_focus_workspace(self):
         self._workspace_controls.toggle_focus()
+
+    def _show_heading_jump(self, _checked=None):
+        from .reading_navigation import show_heading_jump
+
+        show_heading_jump(self)
+
+    def _toggle_reading_focus(self, checked=None):
+        from .reading_navigation import toggle_reading_focus
+
+        toggle_reading_focus(self, checked)
 
     def _show_writing_outline(self):
         if not self._edit_mode or self._active_edit_backend == edit_backend.WYSIWYG_BACKEND:
@@ -4056,6 +4067,7 @@ QSplitter::handle:hover {{
             self._leave_edit_ui(persist_state=False)
         else:
             self._save_active_view_state()
+        self._note_reading_departure()
         self._active_path = key
         state = self._tab_state.get(key) or {}
         kind = state.get("kind") or document_kind(Path(key))
@@ -4572,6 +4584,23 @@ QSplitter::handle:hover {{
                 if isinstance(state.get("editor_document"), QTextDocument)
                 and state["editor_document"].isModified()}
 
+    def _open_reading_bookmark(self, path: str, kind: str, position: int) -> bool:
+        """Open a saved mark, refusing UNC and device paths before any disk I/O."""
+        from .reading_bookmarks import is_unsafe_bookmark_path
+
+        if is_unsafe_bookmark_path(path):
+            self.statusBar().showMessage("無法開啟網路或裝置路徑。", 4000)
+            return False
+        if kind == "text":
+            self._open_file(path)
+            return True
+        fragment = (
+            f"page={int(position) + 1}" if kind == "pdf"
+            else f"scroll={max(0, int(position))}"
+        )
+        self._open_document_target(path, fragment)
+        return True
+
     def _open_document_target(self, path: str, fragment: str):
         if not Path(path).is_file():
             self.statusBar().showMessage("來源文件不存在，請確認它是否已搬移。", 6000)
@@ -4643,6 +4672,7 @@ QSplitter::handle:hover {{
         if not resolved or not Path(resolved).exists():
             resolved = self._resolve_in_current_folder(target)
         if resolved and Path(resolved).exists():
+            self._note_reading_departure()
             heading = split_wikilink_target(target)[1]
             if heading and not heading.startswith("^"):
                 self._open_document_target(
@@ -6220,8 +6250,30 @@ QSplitter::handle:hover {{
     def _on_pdf_exported(self, path: str, ok: bool):
         export_actions.on_pdf_exported(self, path, ok)
 
+    def _note_reading_departure(self):
+        """Record the current place before a file, wiki, or heading jump."""
+        if getattr(self, "_restoring_session", False):
+            return
+        tools = getattr(self, "_reading_tools", None)
+        if tools is None or getattr(tools, "replaying", False):
+            return
+        note = getattr(tools, "note_departure", None)
+        if callable(note):
+            note()
+
+    def _reading_history_back(self):
+        tools = getattr(self, "_reading_tools", None)
+        if tools is not None:
+            tools.go_back()
+
+    def _reading_history_forward(self):
+        tools = getattr(self, "_reading_tools", None)
+        if tools is not None:
+            tools.go_forward()
+
     def _scroll_to_anchor(self, target):
         # int -> PDF page jump; str -> Markdown heading anchor.
+        self._note_reading_departure()
         if isinstance(target, int):
             self._pdf_view.jump_to_page(target)
         else:

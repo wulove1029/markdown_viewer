@@ -39,6 +39,40 @@ WINDOW_SHORTCUTS: tuple[ShortcutSpec, ...] = (
         "view.focus", "檢視與工具", "專注閱讀／寫作", ("Ctrl+Alt+F",),
         "主視窗", "_toggle_focus_workspace",
     ),
+    # Alt+Left / Alt+Right are unused elsewhere in this registry. PDF undo
+    # keeps Alt+Backspace, which does not overlap these history bindings.
+    ShortcutSpec(
+        "reading.history_back",
+        "檢視與工具",
+        "閱讀上一頁",
+        ("Alt+Left",),
+        "主視窗",
+        "_reading_history_back",
+    ),
+    ShortcutSpec(
+        "reading.history_forward",
+        "檢視與工具",
+        "閱讀下一頁",
+        ("Alt+Right",),
+        "主視窗",
+        "_reading_history_forward",
+    ),
+    ShortcutSpec(
+        "nav.heading_jump",
+        "檢視與工具",
+        "跳至目前文件標題",
+        ("Ctrl+Shift+O",),
+        "主視窗",
+        "_show_heading_jump",
+    ),
+    ShortcutSpec(
+        "view.reading_focus",
+        "檢視與工具",
+        "閱讀段落聚焦",
+        ("Ctrl+Alt+G",),
+        "主視窗",
+        "_toggle_reading_focus",
+    ),
     ShortcutSpec(
         "view.agents_only", "檢視與工具", "只顯示 AI Agents", ("Ctrl+Alt+A",),
         "主視窗", "_toggle_agents_only",

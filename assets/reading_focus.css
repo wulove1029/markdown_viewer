@@ -1,0 +1,26 @@
+/* Dim every block except the one nearest the reading center. */
+html.md-reading-focus .md-focus-block {
+  opacity: 0.38;
+  transition: opacity 120ms linear;
+}
+html.theme-light.md-reading-focus .md-focus-block,
+body.theme-light.md-reading-focus .md-focus-block {
+  opacity: 0.38;
+}
+html.theme-dark.md-reading-focus .md-focus-block,
+body.theme-dark.md-reading-focus .md-focus-block {
+  opacity: 0.5;
+}
+html.md-reading-focus .md-focus-block.md-focus-active,
+html.theme-light.md-reading-focus .md-focus-block.md-focus-active,
+html.theme-dark.md-reading-focus .md-focus-block.md-focus-active,
+body.theme-dark.md-reading-focus .md-focus-block.md-focus-active {
+  opacity: 1;
+}
+@media print {
+  html.md-reading-focus .md-focus-block,
+  html.md-reading-focus .md-focus-block.md-focus-active {
+    opacity: 1 !important;
+    transition: none !important;
+  }
+}

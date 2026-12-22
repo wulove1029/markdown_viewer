@@ -105,6 +105,8 @@ files = [
     "app/pdf_page_transform.py", "app/pdf_night.py", "app/pdf_ruler.py",
     "app/pdf_reading_prefs.py", "app/pdf_smart_jump.py", "app/pdf_thumbnails.py",
     "app/pdf_jump_preview.py",
+    "app/reading_time.py", "app/reading_position.py",
+    "app/navigation_history.py", "app/reading_bookmarks.py",
 ]
 
 [[tool.mypy.overrides]]
