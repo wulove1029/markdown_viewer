@@ -184,6 +184,22 @@ def test_bridge_slot_returns_json_and_fails_closed():
     assert "<p>x</p>" in payload
 
 
+def test_bridge_preview_exception_uses_fixed_error_and_hides_paths():
+    bridge = AnnotationBridge()
+
+    def boom(_href):
+        raise OSError(r"C:\Users\secret\vault\note.md: permission denied")
+
+    bridge.set_link_preview_handler(boom)
+    raw = bridge.requestLinkPreview("note.md")
+    payload = json.loads(raw)
+    assert payload == {"ok": False, "error": "preview_unavailable"}
+    assert "C:\\Users" not in raw
+    assert "secret" not in raw
+    assert "permission denied" not in raw
+    assert "note.md" not in raw
+
+
 def test_allowed_roots_include_current_folder(tmp_path):
     current = tmp_path / "notes" / "a.md"
     current.parent.mkdir()

@@ -120,6 +120,15 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 02:50 — 併入 main 並修正預覽例外洩漏〔已合併＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步／安全
+- 把 `origin/main` 的 `abd3583`（Wave 4.2A #28）併入 `cursor/phase4-wave-42c-reading-interactions-02d8`。衝突只在 `CHANGELOG.md` 與 `AI協作/AI_協作進度.md`，兩側條目都保留。Wave 4.2C 六項功能與 4.2A PDF 變更並存。
+- `app/annotation_bridge.py` 的 `requestLinkPreview` 在未預期例外時改回固定錯誤碼 `preview_unavailable`，不再把 `str(exc)` 送到預覽頁。`tests/test_link_preview.py` 與 `tests/test_annotation_bridge.py` 驗證本機路徑與例外原文不會出現在回覆裡。
+- `find_shortcut_conflicts` 對 `WINDOW_SHORTCUTS` 與 `ALL_SHORTCUTS` 都是空的。
+- **驗證**（Linux／Python 3.13.18，offscreen）：`ruff check .` 通過。`mypy --platform win32` → 44 source files, no issues。`scripts/check_i18n.py` catalogs OK。相關套件 197 passed。`RUN_WEBENGINE_TESTS=1` 下捲動還原、閱讀樣式、註解橋接與預覽閱讀 → 51 passed。
+**→ 下一棒**：推送更新 PR #29。不要合併。
+
 ### 2026-12-22 03:20 — 併入 main 的 Wave 4.2A〔已合併〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

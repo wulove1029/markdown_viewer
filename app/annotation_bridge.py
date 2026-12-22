@@ -186,8 +186,9 @@ class AnnotationBridge(QObject):
             return json.dumps({"ok": False, "error": "unavailable"})
         try:
             result = handler(href if isinstance(href, str) else "")
-        except Exception as exc:  # noqa: BLE001
-            result = {"ok": False, "error": str(exc)}
+        except Exception:  # noqa: BLE001
+            # Never forward exception text: it can contain local file paths.
+            result = {"ok": False, "error": "preview_unavailable"}
         if not isinstance(result, dict):
             result = {"ok": False, "error": "unavailable"}
         return json.dumps(result, ensure_ascii=False)
