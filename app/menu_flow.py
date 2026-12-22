@@ -226,17 +226,20 @@ def build_menu_bar(self):
     )
 
     help_menu = bar.addMenu(t("menu.help"))
-    help_menu.addAction(act("鍵盤快捷鍵…", self._show_shortcuts))
+    help_menu.addAction(act(t("menu.help.shortcuts"), self._show_shortcuts))
     from . import diagnostics
     help_menu.addAction(
         act(t("menu.help.export_diagnostics"), lambda: diagnostics.export_dialog(self))
     )
-    self._update_action = act("檢查更新…", self._on_update_button_clicked)
+    self._update_action = act(
+        t("menu.help.check_updates"), self._on_update_button_clicked
+    )
     self._update_action.setEnabled(
         self._toolbar_utilities.update_state != UPDATE_CHECKING
     )
     help_menu.addAction(self._update_action)
-    help_menu.addAction(act("關於 Markdown Viewer", self._show_about))
+    help_menu.addAction(act(t("menu.help.manage_license"), self._show_license_dialog))
+    help_menu.addAction(act(t("menu.help.about"), self._show_about))
 
 
 def build_file_menu(self, bar, act, command_act):

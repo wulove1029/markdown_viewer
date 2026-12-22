@@ -3,7 +3,10 @@
 Qt ``.ts`` / ``.qm`` catalogs and the lupdate/lrelease toolchain are not used.
 Supported languages are Traditional Chinese (``zh-TW``, default fallback) and
 English (``en``).  The persisted setting ``ui_language`` accepts ``system``
-(the default), ``zh-TW``, or ``en``.
+(the default), ``zh-TW``, or ``en``.  When the user has not saved a language
+yet, ``system`` follows the Qt/OS locale: Traditional Chinese locales
+(``zh_TW``, ``zh_HK``, ``zh_MO``, ``zh-Hant*``) resolve to ``zh-TW``; every
+other locale, including ``zh_CN``, resolves to ``en``.
 """
 
 from __future__ import annotations
@@ -164,6 +167,50 @@ _ZH_TW: dict[str, str] = {
     "settings.reading.link_hover.ctrl": "Ctrl + 懸停",
     "settings.reading.link_hover.hover": "直接懸停",
     "settings.reading.link_hover.off": "關閉",
+    "menu.help.shortcuts": "鍵盤快捷鍵…",
+    "menu.help.check_updates": "檢查更新…",
+    "menu.help.manage_license": "管理 Pro 授權…",
+    "menu.help.about": "關於 Markdown Viewer",
+    "about.title": "關於 Markdown Viewer",
+    "about.tab.about": "關於",
+    "about.tab.licenses": "開放原始碼授權",
+    "about.version": "版本 {version}",
+    "about.positioning": (
+        "本機優先的 Markdown 與研究工作台。"
+        "筆記留在你的電腦上，閱讀、整理與寫作都不必先連上雲端。"
+    ),
+    "about.release_notes": "本版更新",
+    "about.licenses.heading": "第三方開放原始碼授權",
+    "about.licenses.fallback_note": "尚未找到完整授權檔，以下為內建元件摘要。",
+    "about.close": "關閉",
+    "license.title": "管理 Pro 授權",
+    "license.heading": "Pro 授權",
+    "license.tier": "方案",
+    "license.device": "裝置",
+    "license.expires": "到期",
+    "license.key": "授權金鑰",
+    "license.key.placeholder": "貼上授權金鑰",
+    "license.activate": "啟用",
+    "license.reverify": "重新驗證",
+    "license.deactivate": "解除此裝置授權",
+    "license.preview": "目前為全功能預覽模式",
+    "license.preview.detail": "授權服務尚未接入。此版本可完整使用，稍後可在此啟用 Pro。",
+    "license.preview.action": "目前為全功能預覽模式，尚無法變更授權。",
+    "license.status.unknown": "授權狀態不明",
+    "license.status.active": "已啟用",
+    "license.status.unlicensed": "尚未啟用",
+    "license.status.inactive": "未啟用",
+    "license.status.invalid": "授權無效",
+    "license.status.expired": "授權已到期",
+    "license.status.error": "授權檢查失敗",
+    "license.tier.pro": "Pro",
+    "license.tier.free": "免費",
+    "license.offline_grace": "目前離線，沿用本機已驗證的授權",
+    "license.empty_key": "請輸入授權金鑰",
+    "license.error.generic": "無法完成授權操作，請稍後再試。",
+    "license.error.invalid": "授權金鑰無效或無法啟用。",
+    "license.success.generic": "授權狀態已更新。",
+    "license.close": "關閉",
 }
 
 _EN: dict[str, str] = {
@@ -218,38 +265,38 @@ _EN: dict[str, str] = {
     "replace.cancel": "Cancel",
     "replace.restore": "Undo last replace",
     "replace.confirm.title": "Confirm cross-file replace",
-    "replace.confirm.body": "Will modify {files} files, {matches} matches",
+    "replace.confirm.body": "This will update {files} files and {matches} matches",
     "replace.confirm.backup": "Backup folder: {path}",
-    "replace.confirm.memory": "Open editors change memory only; use Ctrl+Z to undo.",
+    "replace.confirm.memory": "Open editors are changed in memory only. Press Ctrl+Z to undo.",
     "replace.progress": "Replacing… {done}/{total}",
     "replace.summary.title": "Replace results",
     "replace.summary.body": (
-        "Modified {files} files, {matches} matches. "
-        "Skipped {skipped}, errors {errors}."
+        "Updated {files} files and {matches} matches. "
+        "Skipped {skipped}; {errors} failed."
     ),
     "replace.summary.backup": "Backup folder: {path}",
     "replace.summary.cancelled": "Cancelled; remaining files were left unchanged.",
     "replace.empty_query": "Enter the text to find",
     "replace.pattern_too_long": "Search text is too long",
-    "replace.no_matches": "No replaceable matches",
+    "replace.no_matches": "Nothing to replace",
     "replace.no_library": "No library folder yet. Add a folder from File.",
     "replace.no_folder": "No folder is selected",
     "replace.no_backup": "There is no replace backup to restore",
     "replace.restored": "Restored {count} files",
     "replace.error.regex": "Invalid regular expression: {detail}",
-    "replace.error.replacement": "Replacement text cannot be applied: {detail}",
+    "replace.error.replacement": "The replacement text cannot be applied: {detail}",
     "replace.skip.read_only": "Read-only file",
     "replace.skip.symlink": "Symbolic link or reparse point",
     "replace.skip.unc": "UNC path",
     "replace.skip.binary": "Unrecognized encoding or binary file",
-    "replace.skip.wysiwyg": "Office editor has not synced Markdown",
-    "replace.skip.external": "File changed externally after preview",
-    "replace.skip.drift": "Content changed after preview",
-    "replace.skip.missing": "File is missing or inaccessible",
-    "replace.skip.encoding": "Replacement cannot be written back as {encoding}",
-    "replace.skip.document_undo": "Undo the open editor with Ctrl+Z",
+    "replace.skip.wysiwyg": "The Office editor has not synced Markdown yet",
+    "replace.skip.external": "The file changed on disk after the preview",
+    "replace.skip.drift": "The content changed after the preview",
+    "replace.skip.missing": "The file is missing or inaccessible",
+    "replace.skip.encoding": "The replacement cannot be saved in the original {encoding} encoding",
+    "replace.skip.document_undo": "Undo this change in the open editor with Ctrl+Z",
     "replace.skip.document_changed": "The editor changed afterwards; undo it manually",
-    "replace.restore_invalid": "Backup record could not be read",
+    "replace.restore_invalid": "The backup record could not be read",
 
     "a11y.toolbar.sidebar_collapse": "Collapse sidebar",
     "a11y.toolbar.sidebar_expand": "Expand sidebar",
@@ -288,7 +335,7 @@ _EN: dict[str, str] = {
     "a11y.compare.pane": "Compare pane",
     "a11y.compare.selector": "Select file to compare",
     "a11y.compare.sync": "Synchronize scrolling",
-    "a11y.compare.portal": "Automatic reference",
+    "a11y.compare.portal": "Auto-follow references",
     "a11y.compare.bind": "Bind reference",
     "a11y.compare.close": "Close compare pane",
     "a11y.palette.input": "Command palette input",
@@ -303,8 +350,58 @@ _EN: dict[str, str] = {
     "settings.reading.paper.low_contrast_dark": "Low-contrast dark",
     "settings.reading.link_hover": "Link preview",
     "settings.reading.link_hover.ctrl": "Ctrl + hover",
-    "settings.reading.link_hover.hover": "Hover",
+    "settings.reading.link_hover.hover": "On hover",
     "settings.reading.link_hover.off": "Off",
+    "menu.help.shortcuts": "Keyboard shortcuts…",
+    "menu.help.check_updates": "Check for updates…",
+    "menu.help.manage_license": "Manage Pro License…",
+    "menu.help.about": "About Markdown Viewer",
+    "about.title": "About Markdown Viewer",
+    "about.tab.about": "About",
+    "about.tab.licenses": "Open-source licenses",
+    "about.version": "Version {version}",
+    "about.positioning": (
+        "A local-first Markdown and research workbench. "
+        "Your notes stay on this computer, so you can read, organize, "
+        "and write without a cloud account."
+    ),
+    "about.release_notes": "What's new",
+    "about.licenses.heading": "Third-party open-source licenses",
+    "about.licenses.fallback_note": (
+        "The full license file is not bundled yet. This is a built-in summary of core components."
+    ),
+    "about.close": "Close",
+    "license.title": "Manage Pro License",
+    "license.heading": "Pro license",
+    "license.tier": "Plan",
+    "license.device": "Device",
+    "license.expires": "Expires",
+    "license.key": "License key",
+    "license.key.placeholder": "Paste your license key",
+    "license.activate": "Activate",
+    "license.reverify": "Re-verify",
+    "license.deactivate": "Deactivate this device",
+    "license.preview": "Full-feature preview mode",
+    "license.preview.detail": (
+        "Licensing is not connected yet. This build stays fully usable, "
+        "and Pro activation will plug in here later."
+    ),
+    "license.preview.action": "Full-feature preview mode cannot change a license yet.",
+    "license.status.unknown": "License status unavailable",
+    "license.status.active": "Active",
+    "license.status.unlicensed": "Not activated",
+    "license.status.inactive": "Inactive",
+    "license.status.invalid": "Invalid license",
+    "license.status.expired": "License expired",
+    "license.status.error": "License check failed",
+    "license.tier.pro": "Pro",
+    "license.tier.free": "Free",
+    "license.offline_grace": "Offline; using the last verified local license",
+    "license.empty_key": "Enter a license key",
+    "license.error.generic": "The license action could not be completed. Try again.",
+    "license.error.invalid": "That license key is invalid or could not be activated.",
+    "license.success.generic": "License status updated.",
+    "license.close": "Close",
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {
@@ -336,12 +433,28 @@ def _normalize_token(value: str) -> str:
     return value.strip().replace("_", "-")
 
 
+_TRADITIONAL_ZH_REGIONS = frozenset({"tw", "hk", "mo"})
+
+
+def is_traditional_chinese_locale(locale_name: str) -> bool:
+    """Return True for Traditional Chinese OS locales used on first launch."""
+    token = _normalize_token(locale_name).lower()
+    if not token:
+        return False
+    token = token.split(".", 1)[0]
+    parts = [part for part in token.split("-") if part]
+    if not parts or parts[0] != "zh":
+        return False
+    if "hant" in parts:
+        return True
+    return len(parts) >= 2 and parts[1] in _TRADITIONAL_ZH_REGIONS
+
+
 def _language_from_locale_name(locale_name: str) -> str:
     token = _normalize_token(locale_name).lower()
     if not token:
         return DEFAULT_LANGUAGE
-    primary = token.split("-", 1)[0]
-    if primary == "zh" or token.startswith("zh"):
+    if is_traditional_chinese_locale(token):
         return "zh-TW"
     return "en"
 
@@ -376,10 +489,11 @@ def system_locale_name() -> str:
 def resolve_language(setting_value: str) -> str:
     """Resolve a setting or locale token to ``zh-TW`` or ``en``.
 
-    ``system`` reads the Qt/OS locale: any ``zh`` locale becomes ``zh-TW``,
-    every other locale becomes ``en``.  Explicit aliases such as ``zh_TW``,
-    ``zh-Hant``, and ``en-US`` are accepted.  Unknown values fall back to
-    ``zh-TW``.
+    ``system`` reads the Qt/OS locale: Traditional Chinese locales
+    (``zh_TW``, ``zh_HK``, ``zh_MO``, ``zh-Hant*``) become ``zh-TW``;
+    every other locale, including ``zh_CN``, becomes ``en``.  Explicit
+    aliases such as ``zh_TW``, ``zh-Hant``, and ``en-US`` are accepted.
+    Unknown values fall back to ``zh-TW``.
     """
     raw = "" if setting_value is None else str(setting_value).strip()
     if not raw or raw.lower() == SYSTEM_SETTING:

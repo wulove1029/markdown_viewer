@@ -455,6 +455,9 @@ def main():
     session_state.restore_startup(window, file_arg)
     if file_arg and launch_anchor:
         window.open_external_path(file_arg, launch_anchor)  # cold start: scroll to anchor
+    from app.onboarding import maybe_open_welcome
+
+    maybe_open_welcome(window, cli_path=file_arg)
 
     sys.exit(app.exec())
 

@@ -73,16 +73,14 @@ class TestResolveLanguage:
         assert resolve_language("ja_JP") == "zh-TW"
 
     def test_system_zh_locale_maps_to_zh_tw(self, monkeypatch):
-        monkeypatch.setattr(i18n, "system_locale_name", lambda: "zh_CN")
-        assert resolve_language("system") == "zh-TW"
-        monkeypatch.setattr(i18n, "system_locale_name", lambda: "zh-Hant")
-        assert resolve_language("system") == "zh-TW"
+        for locale_name in ("zh_TW", "zh_HK", "zh_MO", "zh-Hant", "zh-Hant-TW"):
+            monkeypatch.setattr(i18n, "system_locale_name", lambda name=locale_name: name)
+            assert resolve_language("system") == "zh-TW"
 
     def test_system_non_zh_locale_maps_to_en(self, monkeypatch):
-        monkeypatch.setattr(i18n, "system_locale_name", lambda: "en_US")
-        assert resolve_language("system") == "en"
-        monkeypatch.setattr(i18n, "system_locale_name", lambda: "ja_JP")
-        assert resolve_language("system") == "en"
+        for locale_name in ("en_US", "ja_JP", "de_DE", "zh_CN", "zh-Hans"):
+            monkeypatch.setattr(i18n, "system_locale_name", lambda name=locale_name: name)
+            assert resolve_language("system") == "en"
 
     def test_empty_setting_uses_system(self, monkeypatch):
         monkeypatch.setattr(i18n, "system_locale_name", lambda: "en_GB")
@@ -266,6 +264,25 @@ class TestUiLanguageSettings:
         settings.setValue(UI_LANGUAGE_KEY, "system")
         initialize_from_settings(settings)
         assert i18n.get_language_setting() == "system"
+
+    def test_explicit_preference_overrides_system_locale(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(i18n, "system_locale_name", lambda: "en_US")
+        settings = QSettings(str(tmp_path / "prefs.ini"), QSettings.Format.IniFormat)
+        settings.setValue(UI_LANGUAGE_KEY, "zh-TW")
+        assert initialize_from_settings(settings) == "zh-TW"
+        assert get_language() == "zh-TW"
+        monkeypatch.setattr(i18n, "system_locale_name", lambda: "zh_TW")
+        settings.setValue(UI_LANGUAGE_KEY, "en")
+        assert initialize_from_settings(settings) == "en"
+        assert get_language() == "en"
+
+    def test_missing_preference_uses_system_locale(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(i18n, "system_locale_name", lambda: "zh_HK")
+        settings = QSettings(str(tmp_path / "fresh.ini"), QSettings.Format.IniFormat)
+        assert initialize_from_settings(settings) == "zh-TW"
+        monkeypatch.setattr(i18n, "system_locale_name", lambda: "zh_CN")
+        fresh = QSettings(str(tmp_path / "fresh-cn.ini"), QSettings.Format.IniFormat)
+        assert initialize_from_settings(fresh) == "en"
 
 
 class TestWysiwygHostI18n:
