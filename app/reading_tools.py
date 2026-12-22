@@ -24,7 +24,13 @@ from PySide6.QtWidgets import (
 
 from .md_converter import read_text
 from .navigation_history import Location, NavigationHistory
-from .reading_bookmarks import Bookmark, BookmarkStore, default_bookmark_name, new_bookmark
+from .reading_bookmarks import (
+    Bookmark,
+    BookmarkStore,
+    default_bookmark_name,
+    is_unsafe_bookmark_path,
+    new_bookmark,
+)
 from .reading_time import estimate_reading_time, status_suffix
 from .theme import collection_stylesheet
 from .toc import TocView
@@ -373,6 +379,9 @@ QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
         if location is None:
             self.window.statusBar().showMessage("請先開啟文件再加入書籤。", 4000)
             return None
+        if is_unsafe_bookmark_path(location.path):
+            self._refuse_remote_bookmark("無法為網路或裝置路徑加入書籤。")
+            return None
         chosen = name
         if chosen is None:
             chosen = self._ask_name("新增書籤", self._default_bookmark_name())
@@ -417,6 +426,10 @@ QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
         return removed
 
     def jump_to_bookmark(self, mark: Bookmark) -> None:
+        path = mark.path if isinstance(mark.path, str) else ""
+        if is_unsafe_bookmark_path(path):
+            self._refuse_remote_bookmark()
+            return
         self.note_departure()
         window = self.window
         if mark.kind != "pdf":
@@ -428,11 +441,17 @@ QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
                 renderer.arm_reading_restore(
                     mark.scroll_y, mark.anchor(), mark.signature or None
                 )
-        self._open_location(Location(
-            mark.path,
-            mark.kind,
-            mark.page if mark.kind == "pdf" else mark.scroll_y,
-        ))
+        position = mark.page if mark.kind == "pdf" else mark.scroll_y
+        opener = getattr(window, "_open_reading_bookmark", None)
+        if callable(opener):
+            opener(path, mark.kind, position)
+            return
+        self._open_location(Location(path, mark.kind, position))
+
+    def _refuse_remote_bookmark(self, message: str = "無法開啟網路或裝置路徑。") -> None:
+        bar = getattr(self.window, "statusBar", None)
+        if callable(bar):
+            bar().showMessage(message, 4000)
 
     @property
     def replaying(self) -> bool:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,8 +21,10 @@ from app.accessibility import find_shortcut_conflicts
 from app.navigation_history import Location, NavigationHistory
 from app.reading_bookmarks import (
     READING_BOOKMARKS_LIMIT,
+    Bookmark,
     BookmarkStore,
     default_bookmark_name,
+    is_unsafe_bookmark_path,
     migrate_reading_bookmarks,
     new_bookmark,
 )
@@ -341,6 +344,59 @@ def test_bookmark_names_corrupt_payloads_and_cap(tmp_path):
     assert READING_BOOKMARKS_LIMIT == 200
 
 
+_UNSAFE_BOOKMARK_PATHS = (
+    r"\\host\share\note.md",
+    "//host/share/note.md",
+    r"\\?\UNC\host\share\note.md",
+    r"\\.\UNC\host\share\note.md",
+    "//./UNC/host/share/note.md",
+    "//?/UNC/host/share/note.md",
+    r"\\?\C:\note.md",
+    r"\\.\pipe\note.md",
+    r"%5C%5Chost%5Cshare%5Cnote.md",
+)
+
+
+def test_bookmark_store_skips_unc_and_device_paths(tmp_path):
+    settings = _ini(tmp_path / "unc-marks.ini")
+    local = r"C:\notes\local.md"
+    payload = [{
+        "id": "ok",
+        "path": local,
+        "name": "本地",
+        "kind": "markdown",
+        "scroll": 4,
+    }]
+    for index, path in enumerate(_UNSAFE_BOOKMARK_PATHS):
+        payload.append({
+            "id": f"bad-{index}",
+            "path": path,
+            "name": "惡意",
+            "kind": "markdown",
+            "scroll": 1,
+        })
+    settings.setValue("reading_bookmarks", json.dumps(payload, ensure_ascii=False))
+    loaded = BookmarkStore(settings)
+    assert [mark.id for mark in loaded.items] == ["ok"]
+    assert loaded.items[0].path == local
+    for path in _UNSAFE_BOOKMARK_PATHS:
+        assert is_unsafe_bookmark_path(path)
+        assert new_bookmark(path=path, kind="markdown", name="遠端") is None
+        assert loaded.add(Bookmark(
+            id="hand", path=path, name="手造", kind="markdown",
+        )) is None
+    assert [mark.id for mark in BookmarkStore(settings).items] == ["ok"]
+
+
+def test_bookmark_migration_drops_unc_targets(tmp_path):
+    settings = _ini(tmp_path / "unc-move.ini")
+    store = BookmarkStore(settings)
+    mark = new_bookmark(path="/old/a.md", kind="markdown", name="甲", bookmark_id="a")
+    assert mark is not None and store.add(mark)
+    migrate_reading_bookmarks({"/old/a.md": r"\\host\share\a.md"}, settings)
+    assert BookmarkStore(settings).items == []
+
+
 def test_bookmark_rename_migration_skips_invalid_targets(tmp_path):
     settings = _ini(tmp_path / "move.ini")
     store = BookmarkStore(settings)
@@ -554,3 +610,51 @@ def test_history_buttons_and_bookmarks_round_trip_from_the_panel(qapp, tmp_path,
     monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("", False))
     assert tools.add_bookmark() is None
     qapp.processEvents()
+
+
+def test_opening_a_bookmark_refuses_unc_and_device_paths(qapp, tmp_path):
+    settings = _ini(tmp_path / "unc-open.ini")
+    host = _Host(settings)
+    messages: list[str] = []
+    host.statusBar().showMessage = lambda text, timeout=0: messages.append(text)
+    host._open_reading_bookmark = (
+        lambda path, kind, position: MainWindow._open_reading_bookmark(
+            host, path, kind, position
+        )
+    )
+    host._tab_state[r"\\host\share\note.md"] = {"scroll": 3}
+    for path in _UNSAFE_BOOKMARK_PATHS:
+        mark = Bookmark(id="bad", path=path, name="惡意", kind="markdown", scroll_y=80)
+        host._tools.jump_to_bookmark(mark)
+        assert host.opened == []
+        assert host._renderer.armed is None
+    assert host._tab_state[r"\\host\share\note.md"]["scroll"] == 3
+    assert messages[-1] == "無法開啟網路或裝置路徑。"
+
+    host._current_file = r"\\host\share\note.md"
+    host._current_kind = "markdown"
+    assert host._tools.add_bookmark("遠端") is None
+    assert BookmarkStore(settings).items == []
+    assert messages[-1] == "無法為網路或裝置路徑加入書籤。"
+
+    local = str(tmp_path / "local.md")
+    opened: list = []
+    window = SimpleNamespace(
+        statusBar=lambda: SimpleNamespace(
+            showMessage=lambda text, timeout=0: messages.append(text)
+        ),
+        _open_file=lambda path: opened.append(("file", path)),
+        _open_document_target=lambda path, fragment: opened.append(("doc", path, fragment)),
+    )
+    assert MainWindow._open_reading_bookmark(
+        window, r"\\?\UNC\host\share\note.md", "markdown", 8
+    ) is False
+    assert opened == []
+    assert MainWindow._open_reading_bookmark(window, local, "markdown", 8) is True
+    assert MainWindow._open_reading_bookmark(window, local, "pdf", 2) is True
+    assert MainWindow._open_reading_bookmark(window, local, "text", 0) is True
+    assert opened == [
+        ("doc", local, "scroll=8"),
+        ("doc", local, "page=3"),
+        ("file", local),
+    ]

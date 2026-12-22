@@ -13,6 +13,7 @@ from PySide6.QtCore import QSettings
 
 from .settings_store import APP as SETTINGS_APP
 from .settings_store import ORG as SETTINGS_ORG
+from .web_security import is_network_path_link
 
 READING_BOOKMARKS_KEY = "reading_bookmarks"
 READING_BOOKMARKS_LIMIT = 200
@@ -58,6 +59,18 @@ def default_bookmark_name(heading: str, path: str) -> str:
     except (TypeError, ValueError):
         stem = ""
     return (stem or "書籤")[:_MAX_NAME]
+
+
+def is_unsafe_bookmark_path(path: str) -> bool:
+    """True when *path* is a UNC share or a Win32 device path.
+
+    ``is_network_path_link`` folds backslashes to slashes, so ``\\\\host\\share``,
+    ``//host/share``, ``\\\\?\\...`` and ``\\\\.\\...`` are all refused before
+    any bookmark is stored or opened.
+    """
+    if not isinstance(path, str) or not path.strip():
+        return True
+    return is_network_path_link(path)
 
 
 class BookmarkStore:
@@ -191,7 +204,11 @@ def migrate_reading_bookmarks(mapping, settings: QSettings | None = None) -> Non
         target = mapping.get(mark.path, mark.path)
         if target != mark.path:
             changed = True
-        if not isinstance(target, str) or not target or len(target) > _MAX_PATH:
+        if (
+            not isinstance(target, str)
+            or is_unsafe_bookmark_path(target)
+            or len(target) > _MAX_PATH
+        ):
             changed = True
             continue
         if target != mark.path:
@@ -289,8 +306,7 @@ def _clean_bookmark(mark: Bookmark) -> Bookmark | None:
         or not isinstance(mark.id, str)
         or not mark.id
         or len(mark.id) > 64
-        or not isinstance(mark.path, str)
-        or not mark.path
+        or is_unsafe_bookmark_path(mark.path)
         or len(mark.path) > _MAX_PATH
         or mark.kind not in _KINDS
     ):

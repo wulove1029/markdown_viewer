@@ -120,6 +120,15 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 09:55 — 併入 Wave 4.1A 並擋下書籤的 UNC／裝置路徑〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器。使用者要求把 `origin/main` 的 `99eb5f6`（PR #25）合進本分支並補 Track E 檢查，因此直接改工作樹。未改 `app/toc.py` 與 `assets/reading_media.js`。
+- 合併衝突在 `CHANGELOG.md`、`AI協作/AI_協作進度.md`、`app/renderer.py` 的匯入。Wave 4.1A 的預覽閱讀、PR #24 的朗讀，以及本分支的閱讀位置還原都保留。`pyproject.toml` 由 git 自動合併，型別檢查同時含 `preview_reading.py` 與書籤模組。
+- UNC／裝置路徑：`app/reading_bookmarks.py:64` `is_unsafe_bookmark_path` 沿用 `web_security.is_network_path_link`。載入與 `new_bookmark` 走 `app/reading_bookmarks.py:309`；搬移目標走 `:209`。新增在 `app/reading_tools.py:382`，跳轉在 `:430`，真正開啟前再由 `app/window.py:4577` `_open_reading_bookmark` 擋一次，避免 `Path.is_file()` 碰到 `\\host\share`、`//host/share`、`\\?\`、`\\.\`。
+- **驗證**（Linux／Python 3.12.3）：`ruff check .` 通過。`mypy --platform win32` → 34 source files, no issues。`pytest tests/test_reading_session.py` → 19 passed。同一輪加上 `tests/test_preview_reading.py`、`tests/test_window_integration.py`、`tests/test_security_untrusted_markdown.py` → 363 passed，21 skipped；行程在 WebEngine 收尾時 segfault，斷言都已通過。
+**→ 下一棒**：無，待 CI 與使用者審閱。不要自行合併。
+
 ### 2026-12-22 09:40 — 併入 main 的朗讀功能並保留 Wave 4.1B〔已實作〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

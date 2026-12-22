@@ -4574,6 +4574,23 @@ QSplitter::handle:hover {{
                 if isinstance(state.get("editor_document"), QTextDocument)
                 and state["editor_document"].isModified()}
 
+    def _open_reading_bookmark(self, path: str, kind: str, position: int) -> bool:
+        """Open a saved mark, refusing UNC and device paths before any disk I/O."""
+        from .reading_bookmarks import is_unsafe_bookmark_path
+
+        if is_unsafe_bookmark_path(path):
+            self.statusBar().showMessage("無法開啟網路或裝置路徑。", 4000)
+            return False
+        if kind == "text":
+            self._open_file(path)
+            return True
+        fragment = (
+            f"page={int(position) + 1}" if kind == "pdf"
+            else f"scroll={max(0, int(position))}"
+        )
+        self._open_document_target(path, fragment)
+        return True
+
     def _open_document_target(self, path: str, fragment: str):
         if not Path(path).is_file():
             self.statusBar().showMessage("來源文件不存在，請確認它是否已搬移。", 6000)
