@@ -120,6 +120,17 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 19:03 — 修復開啟 Markdown 時視窗凍結〔已實作＋已驗證〕
+**作者**：Claude
+**類型**：修復
+- 分支 `fix/startup-open-hang`，基底 `ce7e188`。根因由主對話實測，實作派給 Claude 子代理，再由主對話驗收。改動都留在工作樹，沒有 commit 或 push。
+- **根因**：`2f1003c`（#27）讓 `MainWindow._refresh_backlinks` 在 GUI 執行緒同步掃描所有文件庫的未連結提及，開檔時一次，連結索引完成時再一次。
+- `app/unlinked_mentions.py:162` `UnlinkedMentionScan`：在 daemon 執行緒掃描，不持有 Qt 物件。`scan_unlinked_mentions`（`:123`）新增選用的 `should_cancel`，結果、排序與上限不變。
+- `app/window.py:4649` `_refresh_backlinks`：先顯示反向連結，掃描完成後才補上提及。同時最多一個掃描，相同請求不重複。換檔與關窗只取消、不等待。
+- **驗證**（Linux／Python 3.13.5，1,501 個 md、36 MB 的測試文件庫）：`open_path` 由約 9.6 秒降到約 0.13 秒，結果與同步掃描一致。新增 `tests/test_unlinked_mentions_async.py` 30 項全過。完整測試（每檔一個程序）3130 passed、28 failed，失敗項目與未改動的 `ce7e188` 完全相同。`ruff check .` 與 `scripts/check_i18n.py` 通過；`mypy --platform win32` 只有既有的 `app/diagnostics.py:72`。Windows 尚未測試。
+- **未修，不在本次範圍**：Linux offscreen 搭配真實 WebEngine 開主視窗會 segfault，從 `2661565`（#30）開始出現，原因未查。
+**→ 下一棒**：無，待使用者審閱工作樹並在 Windows 上確認。
+
 ### 2026-12-22 15:50 — P3 收尾修正與 v1.42.0 發版準備〔已實作＋已驗證〕
 **作者**：Claude
 **類型**：實作
