@@ -108,7 +108,7 @@ from .pdf_smart_jump import (
 )
 from .pdf_thumbnails import THUMB_WIDTH, PdfThumbnailSidebar
 from .pymupdf_loader import load_pymupdf as _pymupdf
-from .theme import LIGHT, Theme, menu_stylesheet
+from .theme import LIGHT, Theme, apply_menu_theme
 from .worker_relay import WorkerRelay
 
 
@@ -2489,7 +2489,7 @@ class PdfView(QAbstractScrollArea):
 
     def _build_context_menu(self, pos: QPoint) -> QMenu:
         menu = QMenu(self)
-        menu.setStyleSheet(menu_stylesheet(self._theme))
+        apply_menu_theme(menu, self._theme)
         ready = bool(self._page_sizes)
         select = menu.addAction("文字選取工具")
         select.setCheckable(True)
@@ -3813,7 +3813,7 @@ class PdfView(QAbstractScrollArea):
 
     def _show_reading_tools(self) -> None:
         menu = QMenu(self)
-        menu.setStyleSheet(menu_stylesheet(self._theme))
+        apply_menu_theme(menu, self._theme)
         self._add_reading_menu(menu, bool(self._page_sizes))
         menu.exec(self._tools_button.mapToGlobal(self._tools_button.rect().bottomLeft()))
         menu.deleteLater()

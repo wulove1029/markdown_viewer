@@ -42,7 +42,7 @@ from .smart_writing import (
     smart_enter_edit_on_line,
 )
 from .text_positions import py_to_qt_position, qt_to_py_position
-from .theme import LIGHT, Theme
+from .theme import LIGHT, Theme, apply_menu_theme
 from .wikilink_completion import active_query, filter_completions
 
 # QTextCursor.selectedText() encodes line breaks as U+2029, not a newline.
@@ -134,6 +134,7 @@ class EditorView(QPlainTextEdit):
 
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
+        apply_menu_theme(menu, self._theme)
         self._add_selection_actions(menu)
         menu.exec(event.globalPos())
 
