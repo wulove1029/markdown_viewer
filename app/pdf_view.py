@@ -45,7 +45,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QImage, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtPdf import QPdfDocument, QPdfSearchModel
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QRubberBand,
+    QToolButton,
     QToolTip,
 )
 
@@ -71,11 +72,76 @@ from .pdf_embedded_annotations import (
     tooltip_text as embedded_annotation_tooltip,
 )
 from .pdf_highlights import DEFAULT_COLOR
+from .pdf_jump_preview import PdfJumpPreview
+from .pdf_night import next_night_mode, normalize_night_mode, recolor_image
+from .pdf_page_transform import (
+    PageFrame,
+    crop_from_content_bounds,
+    detect_margin_crop,
+    display_point_size,
+    display_point_to_page,
+    grid_crop_to_points,
+    layout_document,
+    page_point_to_display,
+    page_rect_to_display,
+    rotate_clockwise,
+    rotate_counterclockwise,
+)
+from .pdf_reading_prefs import (
+    PdfReadingPrefs,
+    load_pdf_reading_prefs,
+    save_pdf_reading_prefs,
+)
 from .pdf_render_cache import PdfRenderCache, PdfRenderMeta
 from .pdf_render_scheduler import PdfRenderScheduler, PdfRenderSpec
+from .pdf_ruler import ruler_geometry, step_ruler
+from .pdf_smart_jump import (
+    JumpTarget,
+    page_words,
+    parse_reference_words,
+    place_preview,
+    reference_at,
+    render_target_png,
+    resolve_reference,
+    scan_document_targets,
+    should_preview,
+)
+from .pdf_thumbnails import THUMB_WIDTH, PdfThumbnailSidebar
 from .pymupdf_loader import load_pymupdf as _pymupdf
 from .theme import LIGHT, Theme, menu_stylesheet
 from .worker_relay import WorkerRelay
+
+
+def _brightness_grid(image: QImage, max_side: int = 180) -> list[list[int]]:
+    """Downsample *image* to a small brightness grid for margin detection."""
+    width = max(1, image.width())
+    height = max(1, image.height())
+    scale = min(1.0, max_side / max(width, height))
+    grid_w = max(1, round(width * scale))
+    grid_h = max(1, round(height * scale))
+    sample = image
+    if grid_w != width or grid_h != height:
+        sample = image.scaled(grid_w, grid_h)
+    grid: list[list[int]] = []
+    for y in range(sample.height()):
+        row = []
+        for x in range(sample.width()):
+            color = sample.pixelColor(x, y)
+            row.append((color.red() * 3 + color.green() * 4 + color.blue()) // 8)
+        grid.append(row)
+    return grid
+
+
+def _jump_title(target: JumpTarget) -> str:
+    labels = {
+        "figure": "圖",
+        "table": "表",
+        "citation": "文獻",
+        "section": "章節",
+        "equation": "公式",
+    }
+    return f"{labels.get(target.kind, '參照')} {target.label}"
+
 
 # Highlighter palette shared with the markdown annotation layer.
 PALETTE: list[tuple[str, str]] = [
@@ -170,6 +236,97 @@ class _PdfEmbeddedAnnotationsTask(QRunnable):
         entries = ([] if self.cancel.is_set()
                    else extract_embedded_annotations(self.path, self.password))
         self.report(self.generation, self.path, entries)
+
+
+class _PdfJumpScanTask(QRunnable):
+    """Index figure, table, citation, and section targets off the GUI thread.
+
+    The task keeps only ``report`` (``WorkerRelay.emit``) and plain values.
+    A nested ``QRunnable`` that closes over the relay has left other pool
+    jobs alive after ``run()`` returned.
+    """
+
+    def __init__(self, generation: int, path: Path, password: str, cancel: Event, report):
+        super().__init__()
+        self.generation = generation
+        self.path = path
+        self.password = password
+        self.cancel = cancel
+        self.report = report
+
+    def run(self):
+        targets = (
+            {}
+            if self.cancel.is_set()
+            else scan_document_targets(self.path, self.password, self.cancel)
+        )
+        self.report("targets", self.generation, self.path, targets)
+
+
+class _PdfJumpWordsTask(QRunnable):
+    """Extract one page's words for smart-jump hit testing off the GUI thread."""
+
+    def __init__(
+        self, generation: int, path: Path, password: str, page: int, cancel: Event, report
+    ):
+        super().__init__()
+        self.generation = generation
+        self.path = path
+        self.password = password
+        self.page = page
+        self.cancel = cancel
+        self.report = report
+
+    def run(self):
+        words = (
+            []
+            if self.cancel.is_set()
+            else page_words(self.path, self.page, self.password)
+        )
+        self.report("hits", self.generation, self.page, words)
+
+
+class _PdfJumpPreviewTask(QRunnable):
+    """Render the smart-jump preview band off the GUI thread."""
+
+    def __init__(
+        self,
+        generation: int,
+        path: Path,
+        password: str,
+        page: int,
+        y: float,
+        title: str,
+        anchor: QPoint,
+        report,
+    ):
+        super().__init__()
+        self.generation = generation
+        self.path = path
+        self.password = password
+        self.page = page
+        self.y = y
+        self.title = title
+        self.anchor = QPoint(anchor)
+        self.report = report
+
+    def run(self):
+        png = render_target_png(self.path, self.page, self.y, password=self.password)
+        self.report("preview", self.generation, png, self.title, self.anchor)
+
+
+class _PdfNightRecolorTask(QRunnable):
+    """Recolor one rendered page for preserve-image night modes off the GUI thread."""
+
+    def __init__(self, token, image: QImage, mode: str, report):
+        super().__init__()
+        self.token = token
+        self.image = image
+        self.mode = mode
+        self.report = report
+
+    def run(self):
+        self.report(self.token, recolor_image(self.image, self.mode))
 
 
 class PdfView(QAbstractScrollArea):
@@ -420,6 +577,7 @@ class PdfView(QAbstractScrollArea):
         )
 
         self._bg = QColor(self._theme.surface_alt)
+        self._install_reading_chrome()
         self.viewport().setMouseTracking(True)
         self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -466,9 +624,11 @@ class PdfView(QAbstractScrollArea):
         self._load_generation += 1
         for task in (*self._outline_tasks.values(), *self._embedded_annotations_tasks.values()):
             task.cancel.set()
+        self._cancel_jump_work()
         self._outline_submit_timer.stop()
         self._outline_submit_generation = -1
         self._embedded_annotations_submit_timer.stop()
+        self._jump_scan_timer.stop()
         # Reuse a previously-accepted password when reloading the same file, so a
         # reload (button / external change) of an unlocked PDF doesn't re-prompt.
         candidate = self._password if path == self._path else ""
@@ -519,6 +679,7 @@ class PdfView(QAbstractScrollArea):
         self._load_failed = True
         self._page_sizes = []
         self._relayout()
+        self._on_document_reading_ready()
         self.viewport().update()
         return False
 
@@ -595,6 +756,7 @@ class PdfView(QAbstractScrollArea):
         """Close native document caches without waiting on raster worker threads."""
         for task in (*self._outline_tasks.values(), *self._embedded_annotations_tasks.values()):
             task.cancel.set()
+        self._cancel_jump_work()
         self._geometry_timer.stop()
         self._resize_layout_timer.stop()
         self._resize_anchor = None
@@ -602,6 +764,7 @@ class PdfView(QAbstractScrollArea):
         self._render_idle_timer.stop()
         self._outline_submit_timer.stop()
         self._embedded_annotations_submit_timer.stop()
+        self._jump_scan_timer.stop()
         shutdown = getattr(self._render_scheduler, "shutdown", None)
         if shutdown is not None:
             shutdown()
@@ -744,6 +907,7 @@ class PdfView(QAbstractScrollArea):
             self._pending_page = None
             self.jump_to_page(page)
         self._current_page = self.current_page()
+        self._on_document_reading_ready()
         self.viewport().update()
 
     def restore_page(self, page0: int) -> None:
@@ -825,12 +989,19 @@ class PdfView(QAbstractScrollArea):
             self._update_scrollbars()
             return
         vpw = max(1, self.viewport().width())
-        self._layout_point_sizes = [(size.width(), size.height()) for size in self._page_sizes]
+        self._layout_point_sizes = [
+            self._display_point_size(index) for index in range(len(self._page_sizes))
+        ]
         self._layout_width_counts = Counter(width for width, _ in self._layout_point_sizes)
         max_w = max(self._layout_width_counts, default=1.0) or 1.0
         # Freezing fit width while progressively discovering wider pages avoids
         # repeated automatic zoom changes in mixed-paper-size documents.
         fit_width = self._geometry_scale_width or max_w
+        if self._rotation or self._crop_margins:
+            fit_width = max_w
+        if self._dual_page:
+            self._relayout_dual(vpw)
+            return
         base = (vpw - 2 * self.PAGE_MARGIN) / fit_width
         self._scale = max(0.05, base) * self._zoom_factor
         scale = self._scale
@@ -879,6 +1050,9 @@ class PdfView(QAbstractScrollArea):
             "scale": self._scale,
             "layout_viewport_width": self._layout_viewport_width,
             "zoom_factor": self._zoom_factor,
+            "rotation": self._rotation,
+            "dual_page": self._dual_page,
+            "crop_margins": self._crop_margins,
         }
         self._layout_snapshots.move_to_end(signature)
         while len(self._layout_snapshots) > self._LAYOUT_SNAPSHOTS:
@@ -910,6 +1084,9 @@ class PdfView(QAbstractScrollArea):
             snapshot["layout_viewport_width"] != viewport_width
             or snapshot["zoom_factor"] != self._zoom_factor
             or len(snapshot["page_tops"]) != count
+            or snapshot.get("rotation", 0) != self._rotation
+            or snapshot.get("dual_page", False) != self._dual_page
+            or snapshot.get("crop_margins", False) != self._crop_margins
         ):
             return False
         self._page_tops = list(snapshot["page_tops"])
@@ -941,6 +1118,10 @@ class PdfView(QAbstractScrollArea):
         """
         if not self._geometry_dirty:
             return
+        if self._dual_page:
+            self._geometry_dirty.clear()
+            self._relayout()
+            return
         if (
             not self._geometry_scale_width
             or len(self._layout_point_sizes) != len(self._page_sizes)
@@ -956,8 +1137,7 @@ class PdfView(QAbstractScrollArea):
         height_changes: dict[int, int] = {}
         for page in changed:
             previous_width, _ = self._layout_point_sizes[page]
-            size = self._page_sizes[page]
-            width, height = size.width(), size.height()
+            width, height = self._display_point_size(page)
             self._layout_point_sizes[page] = (width, height)
             self._layout_width_counts[previous_width] -= 1
             if not self._layout_width_counts[previous_width]:
@@ -1003,6 +1183,8 @@ class PdfView(QAbstractScrollArea):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._place_reading_controls()
+        self._place_thumbnail_sidebar()
         if self.viewport().width() == self._layout_viewport_width:
             # A horizontal scrollbar appearing changes viewport height only;
             # all page positions and fit scale remain valid.
@@ -1053,6 +1235,7 @@ class PdfView(QAbstractScrollArea):
         if cur != self._current_page:
             self._current_page = cur
             self.page_changed.emit(cur)
+        self._sync_thumbnail_page()
 
     def wheelEvent(self, event):
         if not (
@@ -1164,6 +1347,14 @@ class PdfView(QAbstractScrollArea):
         dpr100: int | None = None,
     ) -> tuple[int, int]:
         dpr = (dpr100 or self._dpr100()) / 100.0
+        if self._uses_display_transform(page):
+            width, height = self._source_logical_size(page)
+            page_px = max(1, round(width * dpr)), max(1, round(height * dpr))
+            # Rotated or cropped pages paint from a whole-page raster. A tile
+            # grid in display space would not line up with the source pixels.
+            if self._uses_tiles(page_px):
+                return self._preview_size(page_px)
+            return page_px
         width, height = self._page_pix[page]
         return max(1, round(width * dpr)), max(1, round(height * dpr))
 
@@ -1232,6 +1423,7 @@ class PdfView(QAbstractScrollArea):
         top = self.verticalScrollBar().value()
         bottom = top + self.viewport().height()
         start = max(0, bisect_right(self._page_tops, top) - 1)
+        start = self._row_start(start)
         stop = bisect_left(self._page_tops, bottom)
         pages = [page for page in range(start, stop)
                  if self._page_tops[page] + self._page_pix[page][1] > top]
@@ -1414,10 +1606,11 @@ class PdfView(QAbstractScrollArea):
                         page_px,
                     )
                 )
-        return previews + visible_exact + prefetch
+        return previews + visible_exact + prefetch + self._thumbnail_render_specs(dpr100)
 
     def _rebuild_render_queue(self) -> None:
         self._render_dispatch_timer.stop()
+        self._refresh_visible_crops()
         if (
             not self._render_backend_ready
             or self._doc.status() != QPdfDocument.Status.Ready
@@ -1461,6 +1654,9 @@ class PdfView(QAbstractScrollArea):
 
     def _on_rendered_image(self, spec: PdfRenderSpec, image: QImage) -> None:
         if spec.generation != self._load_generation:
+            return
+        if spec.kind == "thumb":
+            self._accept_thumbnail(spec, image)
             return
         if (
             spec.layout_epoch != self._layout_epoch
@@ -1508,6 +1704,7 @@ class PdfView(QAbstractScrollArea):
                 int(image.sizeInBytes()), meta,
             )
             self._failed_render_keys.discard(spec.key)
+            self._note_rendered_for_reading(spec, image)
             self.viewport().update()
         self._pump_render_queue()
 
@@ -1553,27 +1750,32 @@ class PdfView(QAbstractScrollArea):
         logical_h: int,
     ) -> bool:
         """Paint preview then exact tiles; return whether PDF pixels were drawn."""
+        if self._uses_display_transform(page):
+            return self._paint_transformed_raster(
+                painter, page, sx, sy, logical_w, logical_h
+            )
         page_target = QRectF(sx, sy, logical_w, logical_h)
         painter.fillRect(page_target, QColor("#ffffff"))
         dpr100 = self._dpr100()
         page_px = self._page_physical_size(page, dpr100)
         content_drawn = False
 
-        exact = self._cache.get(
-            self._page_render_key(page, page_px, dpr100)
-        )
+        exact_key = self._page_render_key(page, page_px, dpr100)
+        exact = self._cache.get(exact_key)
         if exact is not None:
-            self._draw_cached_pixmap(
-                painter, page_target, exact, smooth=False
+            self._draw_night_pixmap(
+                painter, page_target, exact, exact_key, smooth=False
             )
+            self._compose_night_if_needed(painter, exact_key, page_target)
             return True
 
         preview = self._cache.best_page_preview(
             self._load_generation, page, dpr100, page_px
         )
+        preview_key = preview[0] if preview is not None else None
         if preview is not None:
-            self._draw_cached_pixmap(
-                painter, page_target, preview[1], smooth=True
+            self._draw_night_pixmap(
+                painter, page_target, preview[1], preview_key, smooth=True
             )
             content_drawn = True
 
@@ -1608,15 +1810,19 @@ class PdfView(QAbstractScrollArea):
                     painter, target, pixmap, smooth=False
                 )
                 content_drawn = True
+        if content_drawn:
+            night_key = exact_key if exact is not None else preview_key
+            self._compose_night_if_needed(painter, night_key, page_target)
         return content_drawn
 
     def _page_rect_to_screen(self, page, x, y, w, h, ox, oy) -> QRectF:
         s = self._scale
+        dx, dy, dw, dh = page_rect_to_display(self._frame(page), x, y, w, h)
         return QRectF(
-            self._page_lefts[page] + x * s - ox,
-            self._page_tops[page] + y * s - oy,
-            w * s,
-            h * s,
+            self._page_lefts[page] + dx * s - ox,
+            self._page_tops[page] + dy * s - oy,
+            dw * s,
+            dh * s,
         )
 
     def paintEvent(self, event):
@@ -1632,6 +1838,7 @@ class PdfView(QAbstractScrollArea):
         content_page_seen = False
         readable_seen = False
         start = max(0, bisect_right(self._page_tops, oy) - 1)
+        start = self._row_start(start)
         stop = bisect_right(self._page_tops, oy + vp_h)
         for p in range(start, stop):
             top = self._page_tops[p]
@@ -1645,6 +1852,7 @@ class PdfView(QAbstractScrollArea):
             readable_seen = readable_seen or (painted and p == self._readable_page)
             self._paint_overlays(painter, p, ox, oy)
         self._paint_popup_leaders(painter)
+        self._paint_reading_ruler(painter)
         painter.end()
         if readable_seen and self._readable_generation != self._load_generation:
             self._readable_generation = self._load_generation
@@ -1747,8 +1955,9 @@ class PdfView(QAbstractScrollArea):
         ox = self.horizontalScrollBar().value()
         oy = self.verticalScrollBar().value()
         s = self._scale or 1.0
-        px = (pos.x() + ox - self._page_lefts[page]) / s
-        py = (pos.y() + oy - self._page_tops[page]) / s
+        dx = (pos.x() + ox - self._page_lefts[page]) / s
+        dy = (pos.y() + oy - self._page_tops[page]) / s
+        px, py = display_point_to_page(self._frame(page), dx, dy)
         return QPointF(px, py)
 
     def _pos_to_page(self, pos):
@@ -1757,10 +1966,24 @@ class PdfView(QAbstractScrollArea):
         cy = pos.y() + oy
         p = bisect_right(self._page_tops, cy) - 1
         if p >= 0:
-            top = self._page_tops[p]
-            h = self._page_pix[p][1]
-            if top <= cy <= top + h:
-                return p, self._point_on_page(p, pos)
+            start = self._row_start(p)
+            end = start
+            while end + 1 < len(self._page_tops) and self._page_tops[end + 1] == self._page_tops[start]:
+                end += 1
+            if start == end:
+                top = self._page_tops[p]
+                h = self._page_pix[p][1]
+                if top <= cy <= top + h:
+                    return p, self._point_on_page(p, pos)
+            else:
+                cx = pos.x() + self.horizontalScrollBar().value()
+                for page in range(start, end + 1):
+                    top = self._page_tops[page]
+                    height = self._page_pix[page][1]
+                    left = self._page_lefts[page]
+                    width = self._page_pix[page][0]
+                    if top <= cy <= top + height and left <= cx <= left + width:
+                        return page, self._point_on_page(page, pos)
         return None, None
 
     def _text_bounds_for(self, page: int):
@@ -1963,6 +2186,10 @@ class PdfView(QAbstractScrollArea):
             return
         self.setFocus()
         pos = event.position().toPoint()
+        if self._jump_preview.isVisible() and not self._jump_preview.geometry().contains(pos):
+            self._jump_preview.dismiss()
+        if self._handle_smart_jump_click(event, pos):
+            return
         if self._is_triple_click(pos):
             page, pt = self._pos_to_page(pos)
             if page is not None and self.select_line_at(
@@ -1991,6 +2218,7 @@ class PdfView(QAbstractScrollArea):
         self.viewport().update()
 
     def mouseMoveEvent(self, event):
+        self._track_reading_pointer(event)
         if self._pan_button != Qt.MouseButton.NoButton:
             if not event.buttons() & self._pan_button:
                 self._cancel_pointer_gesture()
@@ -2147,6 +2375,8 @@ class PdfView(QAbstractScrollArea):
         self._dragging = False
 
     def keyPressEvent(self, event):
+        if self._handle_reading_key(event):
+            return
         if event.key() == Qt.Key.Key_Escape and (
             self._snapshot_mode or self._space_pan
             or self._pan_button != Qt.MouseButton.NoButton
@@ -2324,6 +2554,8 @@ class PdfView(QAbstractScrollArea):
             action.setEnabled(ready and abs(factor - self._zoom_factor) > 1e-6)
             action.triggered.connect(lambda _checked=False, f=factor: self._menu_zoom(f, pos))
         menu.addSeparator()
+        reading = menu.addMenu("閱讀選項")
+        self._add_reading_menu(reading, ready)
         info = menu.addAction("文件資訊")
         info.setEnabled(ready)
         info.triggered.connect(self.show_document_info)
@@ -2727,8 +2959,9 @@ class PdfView(QAbstractScrollArea):
         if not self._page_tops or not (0 <= page < len(self._page_tops)):
             return
         s = self._scale
-        cy = self._page_tops[page] + (y + h / 2) * s
-        cx = self._page_lefts[page] + (x + w / 2) * s
+        dx, dy, dw, dh = page_rect_to_display(self._frame(page), x, y, w, h)
+        cy = self._page_tops[page] + (dy + dh / 2) * s
+        cx = self._page_lefts[page] + (dx + dw / 2) * s
         self.verticalScrollBar().setValue(int(cy - self.viewport().height() / 2))
         self.horizontalScrollBar().setValue(int(cx - self.viewport().width() / 2))
 
@@ -2741,13 +2974,14 @@ class PdfView(QAbstractScrollArea):
             top = self._page_tops[p]
             h = self._page_pix[p][1]
             if top <= center < top + h + self.PAGE_SPACING:
-                return p
+                return self._page_for_horizontal_center(p)
         insertion = bisect_left(self._page_tops, self.verticalScrollBar().value())
         candidates = {max(0, insertion - 1), min(len(self._page_tops) - 1, insertion)}
-        return min(
+        chosen = min(
             sorted(candidates),
             key=lambda p: abs(self._page_tops[p] - self.verticalScrollBar().value()),
         )
+        return self._page_for_horizontal_center(chosen)
 
     def page_count(self) -> int:
         return self._doc.pageCount()
@@ -2877,8 +3111,11 @@ class PdfView(QAbstractScrollArea):
             return
         r = rects[0]
         s = self._scale
-        cy = self._page_tops[page] + (r.y() + r.height() / 2) * s
-        cx = self._page_lefts[page] + (r.x() + r.width() / 2) * s
+        dx, dy, dw, dh = page_rect_to_display(
+            self._frame(page), r.x(), r.y(), r.width(), r.height()
+        )
+        cy = self._page_tops[page] + (dy + dh / 2) * s
+        cx = self._page_lefts[page] + (dx + dw / 2) * s
         self.verticalScrollBar().setValue(int(cy - self.viewport().height() / 2))
         self.horizontalScrollBar().setValue(int(cx - self.viewport().width() / 2))
 
@@ -2907,12 +3144,11 @@ class PdfView(QAbstractScrollArea):
             and anchor_point is not None
             and 0 <= anchor_page < len(self._page_tops)
         ):
-            content_x = (
-                self._page_lefts[anchor_page] + anchor_point.x() * self._scale
+            display_x, display_y = page_point_to_display(
+                self._frame(anchor_page), anchor_point.x(), anchor_point.y()
             )
-            content_y = (
-                self._page_tops[anchor_page] + anchor_point.y() * self._scale
-            )
+            content_x = self._page_lefts[anchor_page] + display_x * self._scale
+            content_y = self._page_tops[anchor_page] + display_y * self._scale
             self.horizontalScrollBar().setValue(
                 round(content_x - anchor_pos.x())
             )
@@ -2924,10 +3160,886 @@ class PdfView(QAbstractScrollArea):
         self._defer_exact_render()
         self.viewport().update()
 
+    # ================= reading upgrades =================
+    def _install_reading_chrome(self) -> None:
+        prefs = load_pdf_reading_prefs()
+        self._night_mode = prefs.night_mode
+        self._ruler_enabled = prefs.ruler
+        self._thumbs_visible = prefs.thumbnails
+        self._dual_page = prefs.dual_page
+        self._cover_alone = prefs.cover_alone
+        self._rotation = prefs.rotation
+        self._crop_margins = prefs.crop_margins
+        self._smart_jump = prefs.smart_jump
+        self._crops: dict[int, tuple[float, float, float, float] | None] = {}
+        self._ruler_top = 0.0
+        self._ruler_height = 28.0
+        self._night_cache: dict[tuple, QPixmap] = {}
+        self._night_pending: set[tuple] = set()
+        self._jump_targets: dict[tuple[str, str], JumpTarget] = {}
+        self._jump_words: dict[int, list] = {}
+        self._jump_hits: dict[int, list] = {}
+        self._jump_generation = -1
+        self._jump_anchor = QPoint()
+        self._jump_target: JumpTarget | None = None
+        self._hover_hit = None
+        self._jump_cancel = Event()
+        self._jump_tasks: list[QRunnable] = []
+        self._jump_hit_pending: set[int] = set()
+        self._pending_jump_click: QPoint | None = None
+        self._night_tasks: list[QRunnable] = []
+        self._jump_relay = WorkerRelay(self, self._on_jump_worker)
+        self._night_relay = WorkerRelay(self, self._on_night_ready)
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setInterval(280)
+        self._hover_timer.timeout.connect(self._open_hover_preview)
+        # Outline extraction is deferred until after the first paint. Starting a
+        # second pool job inside load() has left unrelated QRunnable tasks alive.
+        self._jump_scan_timer = QTimer(self)
+        self._jump_scan_timer.setSingleShot(True)
+        self._jump_scan_timer.timeout.connect(self._submit_jump_scan)
+        self._thumbs = PdfThumbnailSidebar(self)
+        self._thumbs.page_activated.connect(self.jump_to_page)
+        self._thumbs.hide()
+        self._jump_preview = PdfJumpPreview(self.viewport())
+        self._jump_preview.jump_requested.connect(self._jump_to_preview_target)
+        self._jump_preview.dismissed.connect(self.viewport().update)
+        self._ruler_button = QToolButton(self.viewport())
+        self._ruler_button.setText("閱讀尺")
+        self._ruler_button.setCheckable(True)
+        self._ruler_button.setChecked(self._ruler_enabled)
+        self._ruler_button.setAccessibleName("切換閱讀尺（Alt+R）")
+        self._ruler_button.setToolTip("切換閱讀尺（Alt+R）")
+        self._ruler_button.clicked.connect(self.toggle_reading_ruler)
+        self._tools_button = QToolButton(self.viewport())
+        self._tools_button.setText("閱讀")
+        self._tools_button.setAccessibleName("PDF 閱讀選項")
+        self._tools_button.setToolTip("夜間模式、雙頁、旋轉、裁邊、縮圖與智慧跳轉")
+        self._tools_button.clicked.connect(self._show_reading_tools)
+        self._apply_thumbnail_margins()
+        self._place_reading_controls()
+
+    def reading_prefs(self) -> PdfReadingPrefs:
+        return PdfReadingPrefs(
+            night_mode=self._night_mode,
+            ruler=self._ruler_enabled,
+            thumbnails=self._thumbs_visible,
+            dual_page=self._dual_page,
+            cover_alone=self._cover_alone,
+            rotation=self._rotation,
+            crop_margins=self._crop_margins,
+            smart_jump=self._smart_jump,
+        )
+
+    def _persist_reading_prefs(self) -> None:
+        save_pdf_reading_prefs(self.reading_prefs())
+
+    def night_mode(self) -> str:
+        return self._night_mode
+
+    def set_night_mode(self, mode: str) -> None:
+        mode = normalize_night_mode(mode)
+        if mode == self._night_mode:
+            return
+        self._night_mode = mode
+        self._night_cache.clear()
+        self._night_pending.clear()
+        self._persist_reading_prefs()
+        self.viewport().update()
+        self.status_message.emit(self._night_mode_label())
+
+    def cycle_night_mode(self) -> None:
+        self.set_night_mode(next_night_mode(self._night_mode))
+
+    def _night_mode_label(self) -> str:
+        return {
+            "off": "PDF 夜間模式：關閉",
+            "inverted": "PDF 夜間模式：反相深色",
+            "warm": "PDF 夜間模式：暖色護眼",
+            "inverted_preserve": "PDF 夜間模式：反相並保留圖片色彩",
+            "warm_preserve": "PDF 夜間模式：暖色並保留圖片色彩",
+        }.get(self._night_mode, "PDF 夜間模式")
+
+    def reading_ruler_enabled(self) -> bool:
+        return self._ruler_enabled
+
+    def toggle_reading_ruler(self, enabled: bool | None = None) -> None:
+        if enabled is None:
+            enabled = not self._ruler_enabled
+        self._ruler_enabled = bool(enabled)
+        self._ruler_button.setChecked(self._ruler_enabled)
+        if self._ruler_enabled:
+            top, height = ruler_geometry(
+                self.viewport().height() / 2, self._ruler_height, self.viewport().height()
+            )
+            self._ruler_top = top
+            self._ruler_height = height
+        self._persist_reading_prefs()
+        self.viewport().update()
+
+    def ruler_band(self) -> tuple[float, float]:
+        return (self._ruler_top, self._ruler_height)
+
+    def set_dual_page(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if enabled == self._dual_page:
+            return
+        self._dual_page = enabled
+        self._persist_reading_prefs()
+        self._relayout_for_reading_mode()
+
+    def dual_page(self) -> bool:
+        return self._dual_page
+
+    def set_page_rotation(self, rotation: int) -> None:
+        from .pdf_page_transform import normalize_rotation
+
+        rotation = normalize_rotation(rotation)
+        if rotation == self._rotation:
+            return
+        self._rotation = rotation
+        self._persist_reading_prefs()
+        self._relayout_for_reading_mode()
+
+    def page_rotation(self) -> int:
+        return self._rotation
+
+    def rotate_page_clockwise(self) -> None:
+        self.set_page_rotation(rotate_clockwise(self._rotation))
+
+    def rotate_page_counterclockwise(self) -> None:
+        self.set_page_rotation(rotate_counterclockwise(self._rotation))
+
+    def set_crop_margins(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if enabled == self._crop_margins:
+            return
+        self._crop_margins = enabled
+        if not enabled:
+            self._crops.clear()
+        self._persist_reading_prefs()
+        self._relayout_for_reading_mode()
+
+    def crop_margins(self) -> bool:
+        return self._crop_margins
+
+    def set_page_crop(self, page: int, crop: tuple[float, float, float, float] | None) -> None:
+        """Record a crop for *page*. Used by tests and by margin detection."""
+        self._crops[int(page)] = crop
+        if 0 <= page < len(self._page_sizes):
+            self._geometry_dirty.add(page)
+            self._apply_geometry_updates()
+            self.viewport().update()
+
+    def set_thumbnails_visible(self, visible: bool) -> None:
+        visible = bool(visible)
+        if visible == self._thumbs_visible:
+            self._apply_thumbnail_margins()
+            return
+        self._thumbs_visible = visible
+        self._persist_reading_prefs()
+        self._apply_thumbnail_margins()
+        self._on_document_reading_ready()
+        self._schedule_render_dispatch()
+        if self._page_tops:
+            self._relayout()
+        self.viewport().update()
+
+    def thumbnails_visible(self) -> bool:
+        return self._thumbs_visible
+
+    def set_smart_jump(self, enabled: bool) -> None:
+        self._smart_jump = bool(enabled)
+        self._persist_reading_prefs()
+        self.status_message.emit(
+            "智慧跳轉：懸停即可預覽" if self._smart_jump else "智慧跳轉：按住 Alt 懸停或點擊"
+        )
+
+    def smart_jump_enabled(self) -> bool:
+        return self._smart_jump
+
+    def jump_targets(self) -> dict:
+        return dict(self._jump_targets)
+
+    def set_jump_index(self, targets: dict, words_by_page: dict | None = None) -> None:
+        """Install a reference index. Tests use this without scanning a file."""
+        self._jump_targets = dict(targets)
+        self._jump_words = dict(words_by_page or {})
+        self._jump_hits = {
+            page: parse_reference_words(words, page)
+            for page, words in self._jump_words.items()
+        }
+
+    def _relayout_for_reading_mode(self) -> None:
+        page = self.current_page() if self._page_tops else 0
+        self._relayout()
+        if self._page_tops:
+            self.jump_to_page(page)
+        self._defer_exact_render()
+        self.viewport().update()
+
+    def _display_point_size(self, page: int) -> tuple[float, float]:
+        size = self._page_sizes[page]
+        crop = self._crops.get(page) if self._crop_margins else None
+        return display_point_size(size.width(), size.height(), self._rotation, crop)
+
+    def _frame(self, page: int) -> PageFrame:
+        if not (0 <= page < len(self._page_sizes)):
+            return PageFrame(1.0, 1.0)
+        size = self._page_sizes[page]
+        crop = self._crops.get(page) if self._crop_margins else None
+        return PageFrame(size.width(), size.height(), self._rotation, crop)
+
+    def _uses_display_transform(self, page: int) -> bool:
+        if not (0 <= page < len(self._page_sizes)):
+            return False
+        return not self._frame(page).identity
+
+    def _source_logical_size(self, page: int) -> tuple[int, int]:
+        size = self._page_sizes[page]
+        return (
+            max(1, round(size.width() * self._scale)),
+            max(1, round(size.height() * self._scale)),
+        )
+
+    def _row_start(self, page: int) -> int:
+        if page <= 0 or not self._page_tops:
+            return max(0, page)
+        top = self._page_tops[page]
+        while page > 0 and self._page_tops[page - 1] == top:
+            page -= 1
+        return page
+
+    def _page_for_horizontal_center(self, page: int) -> int:
+        if not self._page_tops or not (0 <= page < len(self._page_tops)):
+            return page
+        start = self._row_start(page)
+        end = start
+        while end + 1 < len(self._page_tops) and self._page_tops[end + 1] == self._page_tops[start]:
+            end += 1
+        if start == end:
+            return page
+        center_x = self.horizontalScrollBar().value() + self.viewport().width() // 2
+        for candidate in range(start, end + 1):
+            left = self._page_lefts[candidate]
+            if left <= center_x <= left + self._page_pix[candidate][0]:
+                return candidate
+        return page
+
+    def _relayout_dual(self, viewport_width: int) -> None:
+        sizes = [self._display_point_size(index) for index in range(len(self._page_sizes))]
+        rows_width = []
+        from .pdf_page_transform import spread_rows
+
+        for row in spread_rows(len(sizes), True, self._cover_alone):
+            rows_width.append(sum(sizes[page][0] for page in row))
+        max_w = max(rows_width, default=1.0) or 1.0
+        gap = self.PAGE_SPACING
+        fit = max(1.0, viewport_width - 2 * self.PAGE_MARGIN - gap)
+        self._scale = max(0.05, fit / max_w) * self._zoom_factor
+        layout = layout_document(
+            [(size.width(), size.height()) for size in self._page_sizes],
+            scale=self._scale,
+            viewport_width=viewport_width,
+            margin=self.PAGE_MARGIN,
+            spacing=self.PAGE_SPACING,
+            dual=True,
+            cover_alone=self._cover_alone,
+            rotation=self._rotation,
+            crops=self._crops if self._crop_margins else {},
+            column_gap=gap,
+        )
+        self._page_tops = layout.tops
+        self._page_lefts = layout.lefts
+        self._page_pix = layout.pixels
+        self._content_w = layout.content_width
+        self._content_h = layout.content_height
+        self._update_scrollbars()
+        self._sync_auto_cards()
+        self._reposition_annotation_card()
+
+    def _place_reading_controls(self) -> None:
+        if not hasattr(self, "_ruler_button"):
+            return
+        margin = 8
+        tools = self._tools_button.sizeHint()
+        ruler = self._ruler_button.sizeHint()
+        right = self.viewport().width() - margin
+        self._tools_button.resize(tools)
+        self._ruler_button.resize(ruler)
+        self._tools_button.move(max(margin, right - tools.width()), margin)
+        self._ruler_button.move(
+            max(margin, right - tools.width() - ruler.width() - 6), margin
+        )
+        self._tools_button.raise_()
+        self._ruler_button.raise_()
+        if self._jump_preview.isVisible():
+            self._jump_preview.raise_()
+
+    def _place_thumbnail_sidebar(self) -> None:
+        if not hasattr(self, "_thumbs"):
+            return
+        width = self._thumbs.preferred_width() if self._thumbs_visible else 0
+        self._thumbs.setGeometry(0, 0, width, self.height())
+
+    def _apply_thumbnail_margins(self) -> None:
+        width = self._thumbs.preferred_width() if self._thumbs_visible else 0
+        self.setViewportMargins(width, 0, 0, 0)
+        self._thumbs.setVisible(self._thumbs_visible)
+        self._place_thumbnail_sidebar()
+
+    def _sync_thumbnail_page(self) -> None:
+        if self._thumbs_visible and self._page_sizes:
+            self._thumbs.set_current_page(self.current_page())
+
+    def _on_document_reading_ready(self) -> None:
+        self._crops.clear()
+        self._jump_words.clear()
+        self._jump_hits.clear()
+        self._jump_targets.clear()
+        self._jump_preview.dismiss()
+        count = len(self._page_sizes)
+        self._thumbs.set_page_count(count)
+        self._sync_thumbnail_page()
+        if self._path and count and self._doc.status() == QPdfDocument.Status.Ready:
+            self._start_jump_scan()
+
+    def _thumbnail_render_specs(self, dpr100: int) -> list[PdfRenderSpec]:
+        if not self._thumbs_visible or not self._page_sizes:
+            return []
+        specs: list[PdfRenderSpec] = []
+        for page in self._thumbs.visible_pages():
+            if page >= len(self._page_sizes) or self._thumbs.pixmap_for(page) is not None:
+                continue
+            size = self._page_sizes[page]
+            width = THUMB_WIDTH
+            height = max(1, round(width * size.height() / max(1.0, size.width())))
+            key = ("thumb", self._load_generation, page, width, height)
+            specs.append(
+                PdfRenderSpec(
+                    key,
+                    self._load_generation,
+                    self._layout_epoch,
+                    page,
+                    "thumb",
+                    dpr100,
+                    (width, height),
+                )
+            )
+        return specs
+
+    def _accept_thumbnail(self, spec: PdfRenderSpec, image: QImage) -> None:
+        if image.isNull() or not self._thumbs_visible:
+            self._pump_render_queue()
+            return
+        pixmap = QPixmap.fromImage(image)
+        if self._night_mode != "off":
+            pixmap = QPixmap.fromImage(recolor_image(image, self._night_mode))
+        self._thumbs.store_pixmap(spec.page, pixmap)
+        self._pump_render_queue()
+
+    def _draw_night_pixmap(self, painter, target, pixmap, key, *, smooth: bool) -> None:
+        cached = self._night_cache.get((key, self._night_mode))
+        if cached is not None:
+            pixmap = cached
+        self._draw_cached_pixmap(painter, target, pixmap, smooth=smooth)
+
+    def _compose_night_if_needed(self, painter, key, target) -> None:
+        if self._night_mode == "off":
+            return
+        if key is not None and (key, self._night_mode) in self._night_cache:
+            return
+        painter.save()
+        painter.setClipRect(target)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Difference)
+        painter.fillRect(target, QColor(255, 255, 255))
+        if self._night_mode.startswith("warm"):
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+            painter.fillRect(target, QColor(255, 240, 199))
+        painter.restore()
+
+    def _paint_transformed_raster(
+        self, painter, page, sx, sy, logical_w, logical_h
+    ) -> bool:
+        target = QRectF(sx, sy, logical_w, logical_h)
+        painter.fillRect(target, QColor("#ffffff"))
+        pixmap = self._pixmap_for_source(page)
+        if pixmap is None:
+            return False
+        frame = self._frame(page)
+        left, top, right, bottom = frame.visible_box()
+        source = QRectF(
+            left / frame.page_width * pixmap.width(),
+            top / frame.page_height * pixmap.height(),
+            (right - left) / frame.page_width * pixmap.width(),
+            (bottom - top) / frame.page_height * pixmap.height(),
+        )
+        painter.save()
+        painter.setClipRect(target)
+        if frame.rotation == 0:
+            painter.drawPixmap(target, pixmap, source)
+        else:
+            painter.translate(target.center())
+            painter.rotate(frame.rotation)
+            if frame.rotation in (90, 270):
+                drawn = QRectF(-target.height() / 2, -target.width() / 2, target.height(), target.width())
+            else:
+                drawn = QRectF(-target.width() / 2, -target.height() / 2, target.width(), target.height())
+            painter.drawPixmap(drawn, pixmap, source)
+        painter.restore()
+        key = self._source_cache_key(page)
+        self._compose_night_if_needed(painter, key, target)
+        return True
+
+    def _source_cache_key(self, page: int):
+        dpr100 = self._dpr100()
+        page_px = self._page_physical_size(page, dpr100)
+        return self._page_render_key(page, page_px, dpr100)
+
+    def _pixmap_for_source(self, page: int) -> QPixmap | None:
+        dpr100 = self._dpr100()
+        page_px = self._page_physical_size(page, dpr100)
+        key = self._page_render_key(page, page_px, dpr100)
+        cached = self._cache.get(key)
+        if cached is not None:
+            night = self._night_cache.get((key, self._night_mode))
+            return night if night is not None else cached
+        preview = self._cache.best_page_preview(
+            self._load_generation, page, dpr100, page_px
+        )
+        if preview is None:
+            return None
+        night = self._night_cache.get((preview[0], self._night_mode))
+        return night if night is not None else preview[1]
+
+    def _note_rendered_for_reading(self, spec: PdfRenderSpec, image: QImage) -> None:
+        if self._crop_margins and spec.kind in {"page", "preview"}:
+            self._remember_crop_from_image(spec.page, image)
+        if self._night_mode.endswith("_preserve") and spec.kind in {"page", "preview", "tile"}:
+            self._schedule_night_recolor(spec.key, image)
+
+    def _schedule_night_recolor(self, key, image: QImage) -> None:
+        token = (key, self._night_mode, self._load_generation)
+        if token in self._night_pending or (key, self._night_mode) in self._night_cache:
+            return
+        self._night_pending.add(token)
+        copied = image.copy()
+        task = _PdfNightRecolorTask(token, copied, self._night_mode, self._night_relay.emit)
+        self._night_tasks.append(task)
+
+        from . import background_jobs
+
+        background_jobs.pool().start(task, -1)
+
+    def _on_night_ready(self, token, image) -> None:
+        self._night_tasks = [
+            task for task in self._night_tasks if getattr(task, "token", None) != token
+        ]
+        self._night_pending.discard(token)
+        key, mode, generation = token
+        if generation != self._load_generation or mode != self._night_mode:
+            return
+        if image is None or image.isNull():
+            return
+        pixmap = QPixmap.fromImage(image)
+        self._night_cache[(key, mode)] = pixmap
+        self.viewport().update()
+
+    def _remember_crop_from_image(self, page: int, image: QImage) -> None:
+        if page in self._crops or image.isNull():
+            return
+        grid = _brightness_grid(image)
+        box = detect_margin_crop(grid)
+        if box is None:
+            self._crops[page] = None
+            return
+        size = self._page_sizes[page]
+        crop = grid_crop_to_points(
+            box, len(grid[0]), len(grid), size.width(), size.height()
+        )
+        self._crops[page] = crop
+        self._geometry_dirty.add(page)
+        self._apply_geometry_updates()
+
+    def _refresh_visible_crops(self) -> None:
+        if not self._crop_margins or self._doc.status() != QPdfDocument.Status.Ready:
+            return
+        changed = False
+        for page in self._visible_pages():
+            if page in self._crops or page >= len(self._page_sizes):
+                continue
+            bounds = self._text_bounds_for(page)
+            size = self._page_sizes[page]
+            rect = None
+            if bounds is not None:
+                rect = (bounds.x(), bounds.y(), bounds.width(), bounds.height())
+            crop = crop_from_content_bounds(size.width(), size.height(), rect)
+            self._crops[page] = crop
+            if crop is not None:
+                self._geometry_dirty.add(page)
+                changed = True
+        if changed:
+            self._apply_geometry_updates()
+
+    def _paint_reading_ruler(self, painter) -> None:
+        if not self._ruler_enabled:
+            return
+        dark = self._theme.name == "dark" or self._night_mode != "off"
+        color = QColor(255, 196, 72, 70) if dark else QColor(53, 115, 230, 55)
+        edge = QColor(255, 214, 120, 160) if dark else QColor(36, 79, 159, 140)
+        band = QRectF(0, self._ruler_top, self.viewport().width(), self._ruler_height)
+        painter.fillRect(band, color)
+        painter.setPen(QPen(edge, 1))
+        painter.drawLine(0, int(self._ruler_top), self.viewport().width(), int(self._ruler_top))
+        bottom = int(self._ruler_top + self._ruler_height)
+        painter.drawLine(0, bottom, self.viewport().width(), bottom)
+
+    def _track_reading_pointer(self, event) -> None:
+        if self._ruler_enabled and not self._dragging:
+            top, height = ruler_geometry(
+                event.position().y(), self._ruler_height, self.viewport().height()
+            )
+            if top != self._ruler_top:
+                self._ruler_top = top
+                self._ruler_height = height
+                self.viewport().update()
+        self._track_smart_jump(event)
+
+    def _handle_reading_key(self, event) -> bool:
+        if event.key() == Qt.Key.Key_Escape and self._jump_preview.isVisible():
+            self._jump_preview.dismiss()
+            event.accept()
+            return True
+        mods = event.modifiers()
+        alt_only = mods == Qt.KeyboardModifier.AltModifier
+        ctrl_alt = mods == (
+            Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+        )
+        if alt_only and not event.isAutoRepeat():
+            if event.key() == Qt.Key.Key_R:
+                self.toggle_reading_ruler()
+                event.accept()
+                return True
+            if event.key() == Qt.Key.Key_N:
+                self.cycle_night_mode()
+                event.accept()
+                return True
+            if event.key() == Qt.Key.Key_D:
+                self.set_dual_page(not self._dual_page)
+                event.accept()
+                return True
+            if event.key() == Qt.Key.Key_M:
+                self.set_crop_margins(not self._crop_margins)
+                event.accept()
+                return True
+            if event.key() == Qt.Key.Key_B:
+                self.set_thumbnails_visible(not self._thumbs_visible)
+                event.accept()
+                return True
+            if event.key() == Qt.Key.Key_J:
+                self.set_smart_jump(not self._smart_jump)
+                event.accept()
+                return True
+        if ctrl_alt and event.key() == Qt.Key.Key_Right:
+            self.rotate_page_clockwise()
+            event.accept()
+            return True
+        if ctrl_alt and event.key() == Qt.Key.Key_Left:
+            self.rotate_page_counterclockwise()
+            event.accept()
+            return True
+        if (
+            self._ruler_enabled
+            and mods == Qt.KeyboardModifier.NoModifier
+            and event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)
+        ):
+            direction = 1 if event.key() == Qt.Key.Key_Down else -1
+            top, height = step_ruler(
+                self._ruler_top,
+                direction,
+                self._ruler_height,
+                self.viewport().height(),
+                self._ruler_height,
+            )
+            self._ruler_top = top
+            self._ruler_height = height
+            self.viewport().update()
+            event.accept()
+            return True
+        return False
+
+    def _add_reading_menu(self, menu: QMenu, ready: bool) -> None:
+        ruler = menu.addAction("閱讀尺\tAlt+R")
+        ruler.setCheckable(True)
+        ruler.setChecked(self._ruler_enabled)
+        ruler.triggered.connect(lambda: self.toggle_reading_ruler())
+        night = menu.addMenu("夜間模式")
+        for mode, label in (
+            ("off", "關閉"),
+            ("inverted", "反相深色"),
+            ("warm", "暖色護眼"),
+            ("inverted_preserve", "反相並保留圖片色彩"),
+            ("warm_preserve", "暖色並保留圖片色彩"),
+        ):
+            action = night.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(self._night_mode == mode)
+            action.triggered.connect(lambda _checked=False, chosen=mode: self.set_night_mode(chosen))
+        dual = menu.addAction("雙頁檢視\tAlt+D")
+        dual.setCheckable(True)
+        dual.setChecked(self._dual_page)
+        dual.setEnabled(ready)
+        dual.triggered.connect(lambda: self.set_dual_page(not self._dual_page))
+        clockwise = menu.addAction("順時針旋轉 90°\tCtrl+Alt+Right")
+        clockwise.setEnabled(ready)
+        clockwise.triggered.connect(self.rotate_page_clockwise)
+        counter = menu.addAction("逆時針旋轉 90°\tCtrl+Alt+Left")
+        counter.setEnabled(ready)
+        counter.triggered.connect(self.rotate_page_counterclockwise)
+        crop = menu.addAction("裁切白邊\tAlt+M")
+        crop.setCheckable(True)
+        crop.setChecked(self._crop_margins)
+        crop.setEnabled(ready)
+        crop.triggered.connect(lambda: self.set_crop_margins(not self._crop_margins))
+        thumbs = menu.addAction("頁面縮圖\tAlt+B")
+        thumbs.setCheckable(True)
+        thumbs.setChecked(self._thumbs_visible)
+        thumbs.triggered.connect(lambda: self.set_thumbnails_visible(not self._thumbs_visible))
+        smart = menu.addAction("智慧跳轉懸停預覽\tAlt+J")
+        smart.setCheckable(True)
+        smart.setChecked(self._smart_jump)
+        smart.triggered.connect(lambda: self.set_smart_jump(not self._smart_jump))
+
+    def _show_reading_tools(self) -> None:
+        menu = QMenu(self)
+        menu.setStyleSheet(menu_stylesheet(self._theme))
+        self._add_reading_menu(menu, bool(self._page_sizes))
+        menu.exec(self._tools_button.mapToGlobal(self._tools_button.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _apply_reading_theme(self, theme: Theme) -> None:
+        if not hasattr(self, "_thumbs"):
+            return
+        self._thumbs.apply_theme(theme)
+        self._jump_preview.apply_theme(theme)
+        self._ruler_button.setChecked(self._ruler_enabled)
+
+    def _cancel_jump_work(self) -> None:
+        cancel = getattr(self, "_jump_cancel", None)
+        if cancel is not None:
+            cancel.set()
+        if hasattr(self, "_jump_hit_pending"):
+            self._jump_hit_pending.clear()
+        if hasattr(self, "_pending_jump_click"):
+            self._pending_jump_click = None
+        timer = getattr(self, "_jump_scan_timer", None)
+        if timer is not None:
+            timer.stop()
+
+    def _start_jump_scan(self) -> None:
+        if not self._path:
+            return
+        self._cancel_jump_work()
+        self._jump_cancel = Event()
+        self._jump_scan_generation = self._load_generation
+        self._jump_scan_timer.start(0)
+
+    def _submit_jump_scan(self) -> None:
+        if (
+            not self._path
+            or self._jump_scan_generation != self._load_generation
+            or self._jump_cancel.is_set()
+        ):
+            return
+        task = _PdfJumpScanTask(
+            self._load_generation,
+            self._path,
+            self._password,
+            self._jump_cancel,
+            self._jump_relay.emit,
+        )
+        self._jump_tasks.append(task)
+
+        from . import background_jobs
+
+        background_jobs.pool().start(task, -1)
+
+    def _on_jump_worker(self, kind, *payload) -> None:
+        if kind == "targets":
+            generation, path, targets = payload
+            self._jump_tasks = [
+                task
+                for task in self._jump_tasks
+                if not (
+                    isinstance(task, _PdfJumpScanTask) and task.generation == generation
+                )
+            ]
+            if generation != self._load_generation or path != self._path:
+                return
+            self._jump_targets = targets
+            return
+        if kind == "hits":
+            generation, page, words = payload
+            self._jump_hit_pending.discard(page)
+            self._jump_tasks = [
+                task
+                for task in self._jump_tasks
+                if not (isinstance(task, _PdfJumpWordsTask) and task.page == page)
+            ]
+            if generation != self._load_generation:
+                return
+            self._jump_words[page] = words
+            self._jump_hits[page] = parse_reference_words(words, page)
+            if self._hover_hit is None and self._smart_jump:
+                cursor = self.viewport().mapFromGlobal(QCursor.pos())
+                if self.viewport().rect().contains(cursor):
+                    _hit, target = self._reference_under(cursor)
+                    if target is not None:
+                        self._hover_hit = (target, QPoint(cursor))
+                        self._hover_timer.start()
+            pending = self._pending_jump_click
+            if pending is not None:
+                self._pending_jump_click = None
+                _hit, target = self._reference_under(pending)
+                if target is not None:
+                    self._open_jump_preview(target, pending)
+            return
+        if kind == "preview":
+            generation, png, title, anchor = payload
+            self._jump_tasks = [
+                task
+                for task in self._jump_tasks
+                if not (
+                    isinstance(task, _PdfJumpPreviewTask)
+                    and task.generation == generation
+                )
+            ]
+            if generation != self._load_generation or not self._jump_preview:
+                return
+            pixmap = QPixmap()
+            if png:
+                pixmap.loadFromData(png, "PNG")
+            self._show_jump_preview(title, pixmap, anchor)
+
+    def _ensure_page_hits(self, page: int):
+        if page in self._jump_hits:
+            return self._jump_hits[page]
+        if not self._path or page in self._jump_hit_pending:
+            return []
+        self._jump_hit_pending.add(page)
+        task = _PdfJumpWordsTask(
+            self._load_generation,
+            self._path,
+            self._password,
+            page,
+            self._jump_cancel,
+            self._jump_relay.emit,
+        )
+        self._jump_tasks.append(task)
+
+        from . import background_jobs
+
+        background_jobs.pool().start(task, -1)
+        return []
+
+    def _reference_under(self, pos):
+        page, point = self._pos_to_page(pos)
+        if page is None or point is None:
+            return None, None
+        hit = reference_at(self._ensure_page_hits(page), point.x(), point.y())
+        if hit is None:
+            return None, None
+        target = resolve_reference(hit, self._jump_targets)
+        if target is None or not should_preview(hit, target):
+            return hit, None
+        return hit, target
+
+    def _handle_smart_jump_click(self, event, pos) -> bool:
+        alt = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+        if not alt and not self._smart_jump:
+            return False
+        if not alt:
+            return False
+        page, _point = self._pos_to_page(pos)
+        if page is not None and page not in self._jump_hits:
+            self._pending_jump_click = QPoint(pos)
+            self._ensure_page_hits(page)
+            return True
+        _hit, target = self._reference_under(pos)
+        if target is None:
+            return False
+        self._open_jump_preview(target, pos)
+        return True
+
+    def _track_smart_jump(self, event) -> None:
+        alt = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+        if self._dragging or not (alt or self._smart_jump):
+            self._hover_timer.stop()
+            return
+        pos = event.position().toPoint()
+        _hit, target = self._reference_under(pos)
+        if target is None:
+            self._hover_timer.stop()
+            self._hover_hit = None
+            return
+        self._hover_hit = (target, pos)
+        self._hover_timer.start()
+
+    def _open_hover_preview(self) -> None:
+        if not self._hover_hit:
+            return
+        target, pos = self._hover_hit
+        self._open_jump_preview(target, pos)
+
+    def _open_jump_preview(self, target: JumpTarget, pos: QPoint) -> None:
+        self._jump_target = target
+        self._jump_anchor = QPoint(pos)
+        title = f"{_jump_title(target)} · 第 {target.page + 1} 頁"
+        if not self._path:
+            self._show_jump_preview(title, QPixmap(), pos)
+            return
+        task = _PdfJumpPreviewTask(
+            self._load_generation,
+            self._path,
+            self._password,
+            target.page,
+            target.y,
+            title,
+            pos,
+            self._jump_relay.emit,
+        )
+        self._jump_tasks.append(task)
+
+        from . import background_jobs
+
+        background_jobs.pool().start(task, -1)
+
+    def _show_jump_preview(self, title: str, pixmap: QPixmap, anchor: QPoint) -> None:
+        self._jump_preview.show_target(title, pixmap)
+        left, top = place_preview(
+            anchor.x(),
+            anchor.y(),
+            self._jump_preview.width(),
+            self._jump_preview.height(),
+            self.viewport().width(),
+            self.viewport().height(),
+        )
+        self._jump_preview.move(left, top)
+        self._jump_preview.raise_()
+
+    def _jump_to_preview_target(self) -> None:
+        target = self._jump_target
+        self._jump_preview.dismiss()
+        if target is None:
+            return
+        self.reveal(target.page, target.x, target.y, 12.0, max(12.0, target.height))
+
     def apply_theme(self, theme: Theme) -> None:
         self._theme = theme
         self._bg = QColor(theme.surface_alt)
         self._annotation_card.apply_theme(theme)
         for card in self._auto_cards.values():
             card.apply_theme(theme)
+        self._apply_reading_theme(theme)
         self.viewport().update()

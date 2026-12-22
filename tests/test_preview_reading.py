@@ -93,6 +93,36 @@ def test_svg_sanitizer_keeps_graphics_and_drops_active_content(js):
     assert cleaned.startswith("<svg>")
 
 
+def test_svg_use_allows_only_internal_fragment_refs(js):
+    kept = _json(
+        js,
+        "MarkdownViewerReading.sanitizeSvgMarkup("
+        + json.dumps('<svg><use href="#icon"/><use xlink:href="#mark"/></svg>')
+        + ")",
+    )
+    assert 'href="#icon"' in kept
+    assert 'href="#mark"' in kept
+    assert "xlink:href" not in kept
+    blocked = [
+        '<svg><use href="https://evil.test/sprite.svg#icon"/></svg>',
+        '<svg><use href="http://evil.test/sprite.svg#icon"/></svg>',
+        '<svg><use href="file:///tmp/sprite.svg#icon"/></svg>',
+        '<svg><use href="data:image/svg+xml,<svg></svg>"/></svg>',
+        '<svg><use href="../sprite.svg#icon"/></svg>',
+        '<svg><use href="sprite.svg#icon"/></svg>',
+        '<svg><use xlink:href="https://evil.test/a.svg#x"/></svg>',
+        '<svg><use href="#"/></svg>',
+        '<svg><use href="javascript:alert(1)"/></svg>',
+    ]
+    for raw in blocked:
+        cleaned = _json(
+            js, "MarkdownViewerReading.sanitizeSvgMarkup(" + json.dumps(raw) + ")"
+        )
+        assert "href=" not in cleaned
+        assert "xlink:href" not in cleaned
+        assert "<use" in cleaned
+
+
 def test_lightbox_zoom_pan_rotate_and_reset(js):
     identity = _json(js, "MarkdownViewerReading.createLightboxView()")
     assert identity == {"scale": 1, "x": 0, "y": 0, "rotation": 0}

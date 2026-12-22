@@ -223,6 +223,13 @@
       }
       if (name === "href" || name === "src" || name === "xlink:href" || name === "action" ||
           name === "formaction" || name === "poster" || name === "data") {
+        // <use> may only point at an in-document fragment. External, relative,
+        // data:, and file: references can pull in another document.
+        if (svgMode && tag === "use" && (name === "href" || name === "xlink:href")) {
+          url = normalizeUrl(value);
+          if (!/^#[A-Za-z0-9_:.\-]+$/.test(url)) return null;
+          return {name: "href", value: url};
+        }
         url = safeUrl(value);
         if (!url) return null;
         if (!svgMode && tag === "img" && name !== "src") return null;
