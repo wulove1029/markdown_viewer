@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import sys
 from pathlib import Path
 
@@ -94,7 +95,7 @@ def load_third_party_licenses() -> tuple[str, bool]:
         return FALLBACK_LICENSE_SUMMARY.strip() + "\n", False
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return FALLBACK_LICENSE_SUMMARY.strip() + "\n", False
     if not text.strip():
         return FALLBACK_LICENSE_SUMMARY.strip() + "\n", False
@@ -195,7 +196,7 @@ class AboutDialog(QDialog):
         notes_heading.setObjectName("aboutNotes")
         layout.addWidget(notes_heading)
 
-        notes = QLabel("".join(f"• {item}<br>" for item in RELEASE_NOTES))
+        notes = QLabel("".join(f"• {html.escape(item)}<br>" for item in RELEASE_NOTES))
         notes.setObjectName("aboutNotes")
         notes.setWordWrap(True)
         notes.setTextFormat(Qt.TextFormat.RichText)

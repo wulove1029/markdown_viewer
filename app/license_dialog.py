@@ -3,22 +3,30 @@
 from __future__ import annotations
 
 import importlib
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Protocol
 
+from PySide6.QtCore import QRunnable
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
 )
 
+from . import background_jobs
+from .accessibility import FocusTrap, exec_with_focus_restore
 from .i18n import t
 from .theme import Theme, app_stylesheet, get_theme
+from .worker_relay import WorkerRelay
 
 
 @dataclass(frozen=True)
@@ -302,8 +310,30 @@ QLabel#licenseFeedback[state="info"] {{
     )
 
 
+class _LicenseTask(QRunnable):
+    """Runs one license action; ``report(result)`` is the dialog's
+    ``WorkerRelay.emit``, so the task owns no Qt object."""
+
+    def __init__(self, action: Callable[[], LicenseActionResult], report: Callable[..., None]):
+        super().__init__()
+        self._action, self._report = action, report
+
+    def run(self) -> None:
+        try:
+            result = self._action()
+        except Exception:
+            # Not logged: the message could contain the key.
+            result = LicenseActionResult(False, t("license.error.generic"))
+        self._report(result)
+
+
 class LicenseDialog(QDialog):
-    """Activate, re-verify, or deactivate a Pro license on this device."""
+    """Activate, re-verify, or deactivate a Pro license on this device.
+
+    Actions wait for the license server on a worker thread. Their outcome is
+    shown when it arrives, or ignored if the dialog is closed by then. The
+    action methods return a result only when they refuse to start.
+    """
 
     def __init__(
         self,
@@ -323,6 +353,12 @@ class LicenseDialog(QDialog):
             self._theme = parent_theme if isinstance(parent_theme, Theme) else get_theme("light")
 
         self._adapter = adapter or LicensingAdapter(backend)
+        self._preview = False
+        self._busy = False  # an action is running, even if the dialog is closed
+        self._closed = False
+        self._activating = False
+        self._focus_trap = FocusTrap(None)
+        self._relay = WorkerRelay(self, self._finish_action)
         self.setObjectName("licenseDialog")
         self.setWindowTitle(t("license.title"))
         self.setModal(True)
@@ -372,6 +408,13 @@ class LicenseDialog(QDialog):
         actions.addWidget(self._deactivate_btn)
         root.addLayout(actions)
 
+        self._busy_bar = QProgressBar()
+        self._busy_bar.setObjectName("licenseBusy")
+        self._busy_bar.setRange(0, 0)
+        self._busy_bar.setTextVisible(False)
+        self._busy_bar.setFixedHeight(8)
+        root.addWidget(self._busy_bar)
+
         self._feedback = QLabel()
         self._feedback.setObjectName("licenseFeedback")
         self._feedback.setWordWrap(True)
@@ -402,18 +445,28 @@ class LicenseDialog(QDialog):
         self._tier_label.setText(snapshot.tier or "—")
         self._device_label.setText(snapshot.device or "—")
         self._expires_label.setText(snapshot.expires or "—")
-        preview = snapshot.preview or not snapshot.available
-        self._activate_btn.setEnabled(not preview)
-        self._reverify_btn.setEnabled(not preview)
-        self._deactivate_btn.setEnabled(not preview)
-        self._key_edit.setEnabled(not preview)
-        if preview:
+        self._preview = snapshot.preview or not snapshot.available
+        self._update_controls()
+        if self._preview:
             self._set_feedback(snapshot.detail or t("license.preview.action"), "info")
         elif snapshot.detail:
             self._set_feedback(snapshot.detail, "info")
         return snapshot
 
-    def activate_license(self) -> LicenseActionResult:
+    def _update_controls(self) -> None:
+        enabled = not self._preview and not self._busy
+        self._activate_btn.setEnabled(enabled)
+        self._reverify_btn.setEnabled(enabled)
+        self._deactivate_btn.setEnabled(enabled)
+        self._key_edit.setEnabled(enabled)
+        # Swap the two, hiding first: with both visible the dialog would grow.
+        gone, shown = (
+            (self._feedback, self._busy_bar) if self._busy else (self._busy_bar, self._feedback)
+        )
+        gone.hide()
+        shown.show()
+
+    def activate_license(self) -> LicenseActionResult | None:
         if not self._adapter.available:
             result = LicenseActionResult(False, t("license.preview.action"))
             self._set_feedback(result.message, "info")
@@ -423,37 +476,67 @@ class LicenseDialog(QDialog):
             result = LicenseActionResult(False, t("license.empty_key"))
             self._set_feedback(result.message, "error")
             return result
-        result = self._adapter.activate(key)
-        self._set_feedback(
-            result.message if result.ok else (result.message or t("license.error.invalid")),
-            "ok" if result.ok else "error",
+        self._start_action(partial(self._adapter.activate, key), activating=True)
+        return None
+
+    def reverify_license(self) -> LicenseActionResult | None:
+        if not self._adapter.available:
+            result = LicenseActionResult(False, t("license.preview.action"))
+            self._set_feedback(result.message, "info")
+            return result
+        self._start_action(self._adapter.reverify)
+        return None
+
+    def deactivate_license(self) -> LicenseActionResult | None:
+        if not self._adapter.available:
+            result = LicenseActionResult(False, t("license.preview.action"))
+            self._set_feedback(result.message, "info")
+            return result
+        self._start_action(self._adapter.deactivate)
+        return None
+
+    def _start_action(
+        self, action: Callable[[], LicenseActionResult], *, activating: bool = False
+    ) -> None:
+        if self._busy:
+            return
+        self._busy = True
+        self._activating = activating
+        focused = self.focusWidget()
+        self._set_feedback("", "info")
+        self._update_controls()
+        if focused is not None and not focused.isEnabled():
+            # Qt has moved focus on to Close, where another Enter would dismiss
+            # the dialog. Park it on the dialog until the control is back.
+            self._focus_trap = FocusTrap(focused)
+            self.setFocus()
+        background_jobs.submit(
+            _LicenseTask(action, self._relay.emit), priority=background_jobs.VISIBLE
         )
-        if result.ok:
-            self._key_edit.clear()
-            self.refresh_status()
-        return result
 
-    def reverify_license(self) -> LicenseActionResult:
-        if not self._adapter.available:
-            result = LicenseActionResult(False, t("license.preview.action"))
-            self._set_feedback(result.message, "info")
-            return result
-        result = self._adapter.reverify()
-        self._set_feedback(result.message, "ok" if result.ok else "error")
+    def _finish_action(self, result: LicenseActionResult) -> None:
+        self._busy = False
+        self._update_controls()
+        if self.focusWidget() is self:
+            self._focus_trap.release()
+        if self._closed:
+            return
+        message = result.message
+        if self._activating and not result.ok:
+            message = message or t("license.error.invalid")
+        self._set_feedback(message, "ok" if result.ok else "error")
         if result.ok:
+            if self._activating:
+                self._key_edit.clear()
             self.refresh_status()
-        return result
 
-    def deactivate_license(self) -> LicenseActionResult:
-        if not self._adapter.available:
-            result = LicenseActionResult(False, t("license.preview.action"))
-            self._set_feedback(result.message, "info")
-            return result
-        result = self._adapter.deactivate()
-        self._set_feedback(result.message, "ok" if result.ok else "error")
-        if result.ok:
-            self.refresh_status()
-        return result
+    def showEvent(self, event) -> None:
+        self._closed = False
+        super().showEvent(event)
+
+    def done(self, result: int) -> None:
+        self._closed = True
+        super().done(result)
 
     def _set_feedback(self, message: str, state: str) -> None:
         self._feedback.setText(message)
@@ -463,8 +546,12 @@ class LicenseDialog(QDialog):
 
 
 def show_license_dialog(parent=None, *, backend: object | None = None) -> LicenseDialog:
-    from .accessibility import exec_with_focus_restore
-
+    for widget in QApplication.topLevelWidgets():
+        if isinstance(widget, LicenseDialog) and widget._busy:
+            # Closed while its action still runs. Bring it back, because a new
+            # dialog would let the same key be activated a second time.
+            exec_with_focus_restore(widget)
+            return widget
     theme = getattr(parent, "_theme", None)
     dialog = LicenseDialog(
         parent,

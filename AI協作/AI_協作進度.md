@@ -120,6 +120,18 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 15:50 — P3 收尾修正與 v1.42.0 發版準備〔已實作＋已驗證〕
+**作者**：Claude
+**類型**：實作
+- 分支 `fix/p3-polish-v1420`，基底 `9bd1514`。實作分三棒派給 Claude 子代理，由主對話驗收。改動都留在工作樹，沒有 commit 或 push。
+- `app/onboarding.py:123` `materialize_welcome_copy`：目標是符號連結（含斷鏈）就丟 `OSError`，由 `maybe_open_welcome` 略過歡迎檔，不跟隨也不覆寫。已有一般檔案就直接回傳。其餘情況以 `"xb"` 建立，檢查之後才出現的檔案也不會被蓋掉。
+- `app/license_dialog.py:313` `_LicenseTask`：啟用、重新驗證與解除此裝置改在 `background_jobs` 的執行緒池執行，結果經 `WorkerRelay` 回到主執行緒。執行中停用三個按鈕與金鑰欄，並顯示進度列。對話框關閉或銷毀後才到的結果會忽略。執行中關閉再開啟會回到同一個對話框（`app/license_dialog.py:548`），否則同一把金鑰可能送出兩次啟用。
+- `app/about_dialog.py:98`：授權全文無法以 UTF-8 解碼時改用內建摘要。`app/about_dialog.py:199`：`RELEASE_NOTES` 逐項跳脫 HTML。
+- 版號 1.41.2 → 1.42.0（`app/version.py:2`、`installer.iss:2`、`CHANGELOG.md:5`），`RELEASE_NOTES` 改寫為 v1.42.0 的內容。`app/feature_gate.py:19` 維持 `ENFORCE_PRO_GATING = False`，沒有改動。
+- **驗證**（Linux／Python 3.13.5）：`uvx ruff check .`、七個改動 `.py` 檔的 `py_compile`、`tools/bump_version.py --check`（1.42.0）、`scripts/check_i18n.py` 都通過。`mypy --platform win32` → 49 source files, no issues。`tests/test_onboarding.py`、`tests/test_license_dialog.py`、`tests/test_about_dialog.py` → 40 passed。完整測試（每檔一個程序）213 檔中 207 檔通過；其餘 6 檔（28 項失敗，加上 `tests/test_security_untrusted_markdown.py` 的 segfault）在未改動的 `9bd1514` 上結果完全相同。Windows 尚未測試。
+- **未修，不在本次範圍**：(1) 重新驗證發現授權已撤銷時，狀態仍顯示「已啟用」，因為 `app/license_dialog.py:517` `_finish_action` 只在成功時刷新狀態；改動前就有。(2) `EULA.txt` 與 `installer.iss:3` 起的品牌、網址仍是佔位文字，且 `EULA.txt` 第 2 條的授權以付費為前提，與免費預覽版不符；發版前要處理。
+**→ 下一棒**：無，待使用者審閱工作樹。
+
 ### 2026-12-22 14:20 — 把 main 合進 P3 並接上真實授權 API〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步
