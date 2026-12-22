@@ -623,6 +623,7 @@
         qt.webChannelTransport) {
       new QWebChannel(qt.webChannelTransport, function (channel) {
         bridge = channel.objects.bridge;
+        if (typeof window.__mdBindPreviewPrefs === "function") window.__mdBindPreviewPrefs(bridge);
         connectUnhandledEscape();
         afterChannel();
       });

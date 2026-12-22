@@ -98,8 +98,12 @@ files = [
     "app/worker_relay.py", "app/agent_bundle.py", "app/agent_stop.py",
     "app/export_image_fetch.py", "app/secret_store.py", "app/search_flow.py",
     "app/zoom_flow.py", "app/menu_flow.py", "app/html_portable_export.py",
+    "app/preview_reading.py",
     "app/i18n.py", "app/tangram_links.py", "app/compare_view.py",
     "app/global_replace.py", "app/accessibility.py",
+    "app/speech_reading.py",
+    "app/reading_time.py", "app/reading_position.py",
+    "app/navigation_history.py", "app/reading_bookmarks.py",
 ]
 
 [[tool.mypy.overrides]]

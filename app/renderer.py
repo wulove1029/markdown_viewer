@@ -47,6 +47,12 @@ from .html_loading import HtmlPreparation
 from .md_converter import RenderCancelled, convert, convert_text, state_page_html
 from .pdf_repair_async import repair_async
 from .pdf_tounicode import repair_radical_tounicode
+from .preview_reading import (
+    compose_interaction_js,
+    load_preview_reading_prefs,
+    preview_prefs_bootstrap_js,
+)
+from .reading_position import resolve_restore
 from .web_security import blocks_file_request, document_host, install_remote_file_guard
 from .worker_relay import WorkerRelay
 
@@ -153,6 +159,9 @@ _UNHANDLED_ESCAPE_JS = r"""
       !qt.webChannelTransport) return;
   new QWebChannel(qt.webChannelTransport, function (channel) {
     var bridge = channel.objects.bridge;
+    if (bridge && typeof window.__mdBindPreviewPrefs === "function") {
+      window.__mdBindPreviewPrefs(bridge);
+    }
     if (!bridge || !bridge.reportUnhandledEscape) return;
     try {
       window.__mdUnhandledEscapeConnect(function (generation) {
@@ -735,6 +744,7 @@ class RendererView(QWebEngineView):
         self._pending_reading_anchor = None
         self._document_signature = None
         self._reading_positions = OrderedDict()
+        self._armed_reading_restore = None
         self._search_escape_generation = 0
         self._loading_generation: int | None = None
         self._loading_shield = _LoadingShield(self)
@@ -767,6 +777,10 @@ class RendererView(QWebEngineView):
         self.bridge = AnnotationBridge(self)
         self._channel = QWebChannel(self)
         self._channel.registerObject("bridge", self.bridge)
+        self._preview_prefs_json = json.dumps(
+            load_preview_reading_prefs().to_host(), ensure_ascii=False, separators=(",", ":")
+        )
+        self.bridge.previewPrefsChanged.connect(self._on_preview_reading_prefs)
         self._bind_document_page(self.page())
         self._annot_json = "[]"
         self._qwebchannel_js = self._read_resource(":/qtwebchannel/qwebchannel.js")
@@ -781,7 +795,9 @@ class RendererView(QWebEngineView):
         ).read_text(encoding="utf-8")
         # Inline block editing is a preview-mode affordance; the window turns it
         # off whenever the text editor takes over the buffer.
-        self._reading_media_js = (Path(__file__).resolve().parent.parent / "assets" / "reading_media.js").read_text(encoding="utf-8")
+        assets = Path(__file__).resolve().parent.parent / "assets"
+        self._reading_logic_js = (assets / "reading_logic.js").read_text(encoding="utf-8")
+        self._reading_media_js = (assets / "reading_media.js").read_text(encoding="utf-8")
         self._reading_focus_enabled = False
         self._inline_edit_enabled = True
         # v2 "click to edit": off by default so a RendererView the window never
@@ -810,6 +826,7 @@ class RendererView(QWebEngineView):
             page.settings().setAttribute(
                 QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, False)
         self._install_unhandled_escape_watch(page)
+        self._install_preview_prefs_script()
         page.setWebChannel(self._channel)
 
         def loaded(ok):
@@ -845,6 +862,26 @@ class RendererView(QWebEngineView):
         script.setRunsOnSubFrames(False)
         script.setSourceCode(self._unhandled_escape_watch_js())
         scripts.insert(script)
+
+    def _install_preview_prefs_script(self):
+        """Give the next document the host copy of code-tool and ruler prefs."""
+        page = self.page()
+        scripts = page.scripts()
+        for script in scripts.find("markdown-viewer-preview-prefs"):
+            scripts.remove(script)
+        script = QWebEngineScript()
+        script.setName("markdown-viewer-preview-prefs")
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(False)
+        script.setSourceCode(preview_prefs_bootstrap_js(self._preview_prefs_json))
+        scripts.insert(script)
+
+    def _on_preview_reading_prefs(self, payload: str):
+        if not isinstance(payload, str) or not payload:
+            return
+        self._preview_prefs_json = payload
+        self._install_preview_prefs_script()
 
     def _rotate_document_page(self):
         """Release Chromium document/process state; history clearing is insufficient."""
@@ -962,12 +999,58 @@ class RendererView(QWebEngineView):
                 or self._document_signature is None):
             return
         key = str(self._current_path)
+        anchor = dict(self._scroll_anchor)
         self._reading_positions.pop(key, None)
         self._reading_positions[key] = (
-            self._document_signature, self._scroll_y, dict(self._scroll_anchor)
+            self._document_signature, self._scroll_y, anchor
         )
         while len(self._reading_positions) > 32:
             self._reading_positions.popitem(last=False)
+        persister = getattr(self, "_persist_reading_position", None)
+        if callable(persister):
+            try:
+                persister(key, self._document_signature, self._scroll_y, anchor)
+            except (OSError, TypeError, ValueError):
+                return
+
+    def _stored_reading_position(self, path):
+        key = str(path)
+        remembered = self._reading_positions.get(key)
+        if remembered is not None:
+            return remembered
+        loader = getattr(self, "_load_reading_position", None)
+        if not callable(loader):
+            return None
+        try:
+            loaded = loader(key)
+        except (OSError, TypeError, ValueError):
+            return None
+        if not isinstance(loaded, tuple) or len(loaded) < 3:
+            return None
+        self._reading_positions.pop(key, None)
+        self._reading_positions[key] = loaded
+        while len(self._reading_positions) > 32:
+            self._reading_positions.popitem(last=False)
+        return loaded
+
+    def _prepare_reading_restore(self, path, scroll_y):
+        remembered = RendererView._stored_reading_position(self, path)
+        armed = getattr(self, "_armed_reading_restore", None)
+        self._armed_reading_restore = None
+        chosen, anchor = resolve_restore(
+            self._document_signature, scroll_y, remembered, armed
+        )
+        self._pending_reading_anchor = anchor
+        return chosen
+
+    def arm_reading_restore(self, scroll_y, anchor=None, signature=None):
+        """Apply this place on the next Markdown load when the scroll matches."""
+        try:
+            scroll = int(scroll_y)
+        except (TypeError, ValueError):
+            return
+        anchor_copy = dict(anchor) if isinstance(anchor, dict) else None
+        self._armed_reading_restore = (scroll, anchor_copy, signature)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1290,6 +1373,7 @@ class RendererView(QWebEngineView):
         return state_page_html(title, message, self._theme, label)
 
     def show_empty(self):
+        self._remember_reading_position()
         self._next_render_generation()
         self._pending_text_base_url = None
         self._current_path = None
@@ -1352,11 +1436,7 @@ class RendererView(QWebEngineView):
         self._pending_text_base_url = None
         self._current_path = path
         self._document_signature = self._reading_signature(path)
-        remembered = self._reading_positions.get(str(path))
-        self._pending_reading_anchor = (
-            remembered[2] if remembered and remembered[0] == self._document_signature
-            and scroll_y is not None and abs(remembered[1] - scroll_y) <= 2 else None
-        )
+        scroll_y = self._prepare_reading_restore(path, scroll_y)
         self._scroll_anchor = None
         self._scroll_y = int(scroll_y) if scroll_y else 0
         # Restore a remembered scroll position once the page finishes loading.
@@ -1630,7 +1710,7 @@ class RendererView(QWebEngineView):
                 + self._qwebchannel_js
                 + "\n"
                 + _UNHANDLED_ESCAPE_JS
-                + "\n" + self._reading_media_js
+                + "\n" + compose_interaction_js(self._reading_logic_js, self._reading_media_js)
                 + chrome
             )
             return
@@ -1652,7 +1732,7 @@ class RendererView(QWebEngineView):
             + self._qwebchannel_js
             + "\n"
             + self._annotations_js
-            + "\n" + self._reading_media_js
+            + "\n" + compose_interaction_js(self._reading_logic_js, self._reading_media_js)
             + "\n"
             # Injected before inline_edit.js on purpose: opening a table
             # editor checks for window.__tableEdit as soon as it boots.

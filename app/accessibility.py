@@ -348,6 +348,17 @@ def set_accessible_names_main_window(
     _set(window, "_wysiwyg_btn", label("a11y.toolbar.wysiwyg_toggle", locale))
     _set(window, "_export_btn", label("a11y.toolbar.export", locale))
     _set(window, "_reading_mode_combo", label("a11y.toolbar.reading_mode", locale))
+    reader = getattr(window, "_speech_reader", None)
+    if reader is not None:
+        play = getattr(reader, "play_button", None)
+        stop = getattr(reader, "stop_button", None)
+        rate = getattr(reader, "rate_button", None)
+        if isinstance(play, QWidget):
+            play.setAccessibleName(label("a11y.toolbar.speech_play", locale))
+        if isinstance(stop, QWidget):
+            stop.setAccessibleName(label("a11y.toolbar.speech_stop", locale))
+        if isinstance(rate, QWidget):
+            rate.setAccessibleName(label("a11y.toolbar.speech_rate", locale))
 
     # Tab bar.
     tab_bar = getattr(window, "_tab_bar", None)

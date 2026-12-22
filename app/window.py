@@ -139,6 +139,7 @@ from .settings_store import APP as _APP
 from .settings_store import ORG as _ORG
 from .shortcuts import WINDOW_SHORTCUTS
 from .shortcuts_dialog import ShortcutDialog
+from .speech_reading import SpeechReader
 from .tab_state import TabState
 from .tag_colors import TagColorStore
 from .tag_flow import merged_tag_rows as merged_tag_rows
@@ -489,6 +490,7 @@ class MainWindow(QMainWindow):
         self._renderer = RendererView(
             on_headings_ready=self._panel.toc.update_headings
         )
+        session_state.bind_markdown_reading_memory(self._renderer)
         self._renderer.content_ready.connect(self._on_preview_content_ready)
         self._renderer.render_failed.connect(self._on_preview_render_failed)
         self._renderer.set_annotation_side_notes_visible(self._side_notes_visible)
@@ -1078,6 +1080,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._export_btn)
         layout.addWidget(self._side_notes_btn)
         layout.addWidget(self._highlight_btn)
+        self._speech_reader = SpeechReader(self)
+        layout.addWidget(self._speech_reader.play_button)
+        layout.addWidget(self._speech_reader.stop_button)
+        layout.addWidget(self._speech_reader.rate_button)
         layout.addWidget(self._toolbar_utilities)
         return toolbar
 
@@ -1326,6 +1332,9 @@ QSplitter::handle:hover {{
         if hasattr(self, "_workspace_controls"):
             self._workspace_controls.sync()
         compare_view.refresh_theme(self)
+        reader = getattr(self, "_speech_reader", None)
+        if reader is not None:
+            reader.sync_appearance()
 
     def _toggle_theme(self):
         session_state.toggle_theme(self)
@@ -4058,6 +4067,7 @@ QSplitter::handle:hover {{
             self._leave_edit_ui(persist_state=False)
         else:
             self._save_active_view_state()
+        self._note_reading_departure()
         self._active_path = key
         state = self._tab_state.get(key) or {}
         kind = state.get("kind") or document_kind(Path(key))
@@ -4077,6 +4087,7 @@ QSplitter::handle:hover {{
         session_state.save_active_view_state(self)
 
     def _show_empty_state(self):
+        self._stop_speech_for_navigation()
         self._text_loader.cancel()
         tag_flow.cancel_metadata(self)
         self._document_load_generation += 1
@@ -4189,6 +4200,7 @@ QSplitter::handle:hover {{
 
     def _load_document(self, path: Path, kind: str):
         """Load *path* into the shared viewer, restoring its saved view state."""
+        self._stop_speech_for_navigation()
         self._document_load_generation += 1
         tag_flow.cancel_metadata(self)
         self._text_loader.cancel()
@@ -4572,6 +4584,23 @@ QSplitter::handle:hover {{
                 if isinstance(state.get("editor_document"), QTextDocument)
                 and state["editor_document"].isModified()}
 
+    def _open_reading_bookmark(self, path: str, kind: str, position: int) -> bool:
+        """Open a saved mark, refusing UNC and device paths before any disk I/O."""
+        from .reading_bookmarks import is_unsafe_bookmark_path
+
+        if is_unsafe_bookmark_path(path):
+            self.statusBar().showMessage("無法開啟網路或裝置路徑。", 4000)
+            return False
+        if kind == "text":
+            self._open_file(path)
+            return True
+        fragment = (
+            f"page={int(position) + 1}" if kind == "pdf"
+            else f"scroll={max(0, int(position))}"
+        )
+        self._open_document_target(path, fragment)
+        return True
+
     def _open_document_target(self, path: str, fragment: str):
         if not Path(path).is_file():
             self.statusBar().showMessage("來源文件不存在，請確認它是否已搬移。", 6000)
@@ -4643,6 +4672,7 @@ QSplitter::handle:hover {{
         if not resolved or not Path(resolved).exists():
             resolved = self._resolve_in_current_folder(target)
         if resolved and Path(resolved).exists():
+            self._note_reading_departure()
             heading = split_wikilink_target(target)[1]
             if heading and not heading.startswith("^"):
                 self._open_document_target(
@@ -5483,6 +5513,7 @@ QSplitter::handle:hover {{
     def _reload_current(self):
         if not self._current_file:
             return
+        self._stop_speech_for_navigation()
         if not self._confirm_discard_preview_edit():
             return
         if self._current_kind == "pdf":
@@ -6219,8 +6250,30 @@ QSplitter::handle:hover {{
     def _on_pdf_exported(self, path: str, ok: bool):
         export_actions.on_pdf_exported(self, path, ok)
 
+    def _note_reading_departure(self):
+        """Record the current place before a file, wiki, or heading jump."""
+        if getattr(self, "_restoring_session", False):
+            return
+        tools = getattr(self, "_reading_tools", None)
+        if tools is None or getattr(tools, "replaying", False):
+            return
+        note = getattr(tools, "note_departure", None)
+        if callable(note):
+            note()
+
+    def _reading_history_back(self):
+        tools = getattr(self, "_reading_tools", None)
+        if tools is not None:
+            tools.go_back()
+
+    def _reading_history_forward(self):
+        tools = getattr(self, "_reading_tools", None)
+        if tools is not None:
+            tools.go_forward()
+
     def _scroll_to_anchor(self, target):
         # int -> PDF page jump; str -> Markdown heading anchor.
+        self._note_reading_departure()
         if isinstance(target, int):
             self._pdf_view.jump_to_page(target)
         else:
@@ -6475,9 +6528,30 @@ QSplitter::handle:hover {{
         self._library_watcher.shutdown()
         self._shutdown_link_thread()
 
+    def _toggle_speech(self):
+        reader = getattr(self, "_speech_reader", None)
+        if reader is not None:
+            reader.toggle()
+
+    def _stop_speech(self):
+        reader = getattr(self, "_speech_reader", None)
+        if reader is not None:
+            reader.stop()
+
+    def _cycle_speech_rate(self):
+        reader = getattr(self, "_speech_reader", None)
+        if reader is not None:
+            reader.cycle_rate()
+
+    def _stop_speech_for_navigation(self):
+        reader = getattr(self, "_speech_reader", None)
+        if reader is not None:
+            reader.interrupt(reason="document")
+
     def closeEvent(self, event):
         # Never leave the agents-only layout behind (the window may only hide).
         self._leave_agents_only()
+        self._stop_speech_for_navigation()
         # The background scans stop only once the close is accepted below: a
         # "Cancel" in the save prompt keeps the rebuild (and never waits on it).
         if hasattr(self._tag_index, "flush"):

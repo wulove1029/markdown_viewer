@@ -1,4 +1,4 @@
-"""Shortcuts for heading jump and reading focus stay beside Ctrl+Alt+F."""
+"""Shortcuts for heading jump and reading focus stay beside Ctrl+Alt+F and TTS."""
 
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu
@@ -44,7 +44,7 @@ def test_shortcuts_do_not_conflict_with_workspace_focus():
     workspace = shortcut_by_id("view.focus")
     assert heading.sequences == ("Ctrl+Shift+O",)
     assert heading.handler == "_show_heading_jump"
-    assert reading.sequences == ("Ctrl+Alt+R",)
+    assert reading.sequences == ("Ctrl+Alt+G",)
     assert reading.handler == "_toggle_reading_focus"
     assert workspace.sequences == ("Ctrl+Alt+F",)
     assert workspace.handler == "_toggle_focus_workspace"
@@ -54,8 +54,10 @@ def test_shortcuts_do_not_conflict_with_workspace_focus():
 
     registered = [sequence for spec in WINDOW_SHORTCUTS for sequence in spec.sequences]
     assert registered.count("Ctrl+Shift+O") == 1
+    assert registered.count("Ctrl+Alt+G") == 1
     assert registered.count("Ctrl+Alt+R") == 1
     assert registered.count("Ctrl+Alt+F") == 1
+    assert shortcut_by_id("speech.toggle").sequences == ("Ctrl+Alt+R",)
     assert find_shortcut_conflicts(WINDOW_SHORTCUTS) == []
 
 
@@ -63,7 +65,7 @@ def test_palette_can_see_the_registered_view_commands(qapp):
     menu = QMenu("檢視")
     jump = QAction("跳至標題…\tCtrl+Shift+O", menu)
     jump.setData("nav.heading_jump")
-    focus = QAction("閱讀段落聚焦\tCtrl+Alt+R", menu)
+    focus = QAction("閱讀段落聚焦\tCtrl+Alt+G", menu)
     focus.setData("view.reading_focus")
     focus.setCheckable(True)
     menu.addAction(jump)

@@ -6,11 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
-from PySide6.QtCore import QObject, Qt
+from PySide6.QtCore import QObject, QSettings, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -21,6 +22,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .md_converter import read_text
+from .navigation_history import Location, NavigationHistory
+from .reading_bookmarks import (
+    Bookmark,
+    BookmarkStore,
+    default_bookmark_name,
+    is_unsafe_bookmark_path,
+    new_bookmark,
+)
+from .reading_time import estimate_reading_time, status_suffix
 from .theme import collection_stylesheet
 from .toc import TocView
 
@@ -32,6 +43,17 @@ class Excerpt:
     note: str = ""
     tags: tuple[str, ...] = ()
     page: int | None = None
+
+
+def _time_suffix(text: str) -> str:
+    """Keep the reading-time tail visible when the heading is elided."""
+    about = text.rfind(" · 約 ")
+    if about >= 0:
+        return text[about:]
+    for tail in (" · 不到 1 分鐘", " · 已讀完"):
+        if text.endswith(tail):
+            return tail
+    return ""
 
 
 def excerpts_markdown(path: Path, entries: list[Excerpt]) -> str:
@@ -58,14 +80,19 @@ class ReadingTools(QObject):
         self.window = window
         self.settings = settings
         self.entries: list[Excerpt] = []
-        self.history = []
+        self.navigation = NavigationHistory()
+        self.history = self.navigation.back
+        self.bookmarks = BookmarkStore(settings if isinstance(settings, QSettings) else None)
+        self._replaying = False
         self._status_path = None
         self._reading_ratio = 0.0
         self._active_heading = ""
         self._theme = None
+        self._estimate_key = None
+        self._estimate = None
         self.status = QLabel()
         self.status.setAccessibleName("目前閱讀章節與進度")
-        self.status.setMaximumWidth(320)
+        self.status.setMaximumWidth(520)
         window.statusBar().addPermanentWidget(self.status)
         self.dock = QDockWidget("閱讀工具", window)
         self.dock.setObjectName("readingToolsDock")
@@ -73,12 +100,20 @@ class ReadingTools(QObject):
         outline = QWidget()
         layout = QVBoxLayout(outline)
         row = QHBoxLayout()
-        for label, callback in (("上一章", lambda: self.step(-1)),
-                                ("下一章", lambda: self.step(1)),
-                                ("返回", self.go_back)):
+        for label, callback, name in (
+            ("上一章", lambda: self.step(-1), "readingPreviousHeading"),
+            ("下一章", lambda: self.step(1), "readingNextHeading"),
+            ("上一頁", self.go_back, "readingHistoryBack"),
+            ("下一頁", self.go_forward, "readingHistoryForward"),
+        ):
             button = QPushButton(label)
+            button.setObjectName(name)
             button.clicked.connect(callback)
             row.addWidget(button)
+            if name == "readingHistoryBack":
+                self.back_button = button
+            elif name == "readingHistoryForward":
+                self.forward_button = button
         layout.addLayout(row)
         self.toc = TocView(self.navigate)
         layout.addWidget(self.toc)
@@ -107,6 +142,30 @@ class ReadingTools(QObject):
         row.addWidget(create)
         layout.addLayout(row)
         self.tabs.addTab(notes, "註記與摘錄")
+        marks = QWidget()
+        layout = QVBoxLayout(marks)
+        self.bookmark_list = QListWidget()
+        self.bookmark_list.setObjectName("readingBookmarkList")
+        self.bookmark_list.setWordWrap(True)
+        self.bookmark_list.itemActivated.connect(self._activate_bookmark)
+        layout.addWidget(self.bookmark_list)
+        mark_row = QHBoxLayout()
+        add_mark = QPushButton("新增書籤")
+        add_mark.setObjectName("readingBookmarkAdd")
+        add_mark.clicked.connect(lambda: self.add_bookmark())
+        rename_mark = QPushButton("重新命名")
+        rename_mark.setObjectName("readingBookmarkRename")
+        rename_mark.clicked.connect(self._rename_selected_bookmark)
+        delete_mark = QPushButton("刪除")
+        delete_mark.setObjectName("readingBookmarkDelete")
+        delete_mark.clicked.connect(self._delete_selected_bookmark)
+        mark_row.addWidget(add_mark)
+        mark_row.addWidget(rename_mark)
+        mark_row.addWidget(delete_mark)
+        layout.addLayout(mark_row)
+        self.tabs.addTab(marks, "書籤")
+        self._show_bookmarks()
+        self._sync_history_actions()
         container = QWidget()
         outer = QVBoxLayout(container)
         outer.setContentsMargins(4, 4, 4, 4)
@@ -180,13 +239,13 @@ class ReadingTools(QObject):
             text = (f"第 {window._pdf_view.current_page() + 1} / {total} 頁"
                     if total else "正在取得頁碼…")
         else:
-            text = f"閱讀 {self._reading_ratio:.0%}"
+            base = f"閱讀 {self._reading_ratio:.0%}"
             if self._active_heading:
-                text += " · " + self._active_heading
+                base += " · " + self._active_heading
+            text = base + self._reading_time_suffix()
         self.status.setToolTip(text)
         self.status.setAccessibleName(text)
-        self.status.setText(self.status.fontMetrics().elidedText(
-            text, Qt.TextElideMode.ElideRight, 310))
+        self.status.setText(self._fit_status_text(text))
 
     def apply_theme(self, theme):
         if self._theme == theme:
@@ -204,6 +263,7 @@ QLineEdit {{ background: {theme.window}; color: {theme.text}; border: 1px solid 
 QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
 """)
         self.list.setStyleSheet(collection_stylesheet(theme, "QListWidget"))
+        self.bookmark_list.setStyleSheet(collection_stylesheet(theme, "QListWidget"))
         self.toc.apply_theme(theme)
 
     def update_outline(self, entries):
@@ -221,6 +281,7 @@ QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
 
     def refresh(self):
         self.sync_status()
+        self._sync_history_actions()
         if self.dock.isHidden():
             return
         self.update_outline(self.window._panel.toc.entries() or [])
@@ -268,13 +329,30 @@ QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
             self.window._new_draft(excerpts_markdown(
                 self.window._current_file, self.selected_entries()))
 
-    def remember(self):
+    def current_location(self) -> Location | None:
         window = self.window
-        if window._current_file:
-            position = (window._pdf_view.current_page() if window._current_kind == "pdf"
-                        else window._renderer.scroll_y())
-            self.history.append((str(window._current_file), window._current_kind, position))
-            self.history = self.history[-50:]
+        path = window._current_file
+        if not path:
+            return None
+        kind = window._current_kind or "markdown"
+        if kind == "pdf":
+            return Location(str(path), "pdf", int(window._pdf_view.current_page()))
+        reader = getattr(window._renderer, "scroll_y", None)
+        if callable(reader):
+            scroll = int(reader() or 0)
+        else:
+            scroll = int(getattr(window._renderer, "_scroll_y", 0) or 0)
+        anchor = str(getattr(window._renderer, "_current_anchor", "") or "")
+        return Location(str(path), kind, max(0, scroll), anchor)
+
+    def note_departure(self) -> None:
+        if self._replaying:
+            return
+        self.navigation.record(self.current_location())
+        self._sync_history_actions()
+
+    def remember(self):
+        self.note_departure()
 
     def navigate(self, target):
         self.remember()
@@ -285,11 +363,245 @@ QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
         self.toc.step(direction)
 
     def go_back(self):
-        if not self.history:
+        target = self.navigation.retreat(self.current_location())
+        self._sync_history_actions()
+        if target is not None:
+            self._open_location(target)
+
+    def go_forward(self):
+        target = self.navigation.advance(self.current_location())
+        self._sync_history_actions()
+        if target is not None:
+            self._open_location(target)
+
+    def add_bookmark(self, name: str | None = None) -> Bookmark | None:
+        location = self.current_location()
+        if location is None:
+            self.window.statusBar().showMessage("請先開啟文件再加入書籤。", 4000)
+            return None
+        if is_unsafe_bookmark_path(location.path):
+            self._refuse_remote_bookmark("無法為網路或裝置路徑加入書籤。")
+            return None
+        chosen = name
+        if chosen is None:
+            chosen = self._ask_name("新增書籤", self._default_bookmark_name())
+        if chosen is None:
+            return None
+        renderer = self.window._renderer
+        anchor = getattr(renderer, "_scroll_anchor", None)
+        signature = getattr(renderer, "_document_signature", None)
+        mark = new_bookmark(
+            path=location.path,
+            kind=location.kind if location.kind in {"markdown", "pdf", "text"} else "markdown",
+            name=chosen,
+            scroll_y=0 if location.kind == "pdf" else location.position,
+            page=location.position if location.kind == "pdf" else 0,
+            anchor=anchor if isinstance(anchor, dict) else None,
+            signature=signature if isinstance(signature, tuple) else None,
+            heading=self._active_heading,
+        )
+        stored = self.bookmarks.add(mark) if mark is not None else None
+        if stored is None:
+            self.window.statusBar().showMessage("無法加入書籤。", 4000)
+            return None
+        self._show_bookmarks()
+        self.window.statusBar().showMessage(f"已加入書籤「{stored.name}」。", 4000)
+        return stored
+
+    def rename_bookmark(self, bookmark_id: str, name: str | None = None) -> bool:
+        current = self.bookmarks.get(bookmark_id)
+        if current is None:
+            return False
+        chosen = name if name is not None else self._ask_name("重新命名書籤", current.name)
+        if chosen is None:
+            return False
+        updated = self.bookmarks.rename(bookmark_id, chosen)
+        self._show_bookmarks()
+        return updated is not None
+
+    def delete_bookmark(self, bookmark_id: str) -> bool:
+        removed = self.bookmarks.delete(bookmark_id)
+        if removed:
+            self._show_bookmarks()
+        return removed
+
+    def jump_to_bookmark(self, mark: Bookmark) -> None:
+        path = mark.path if isinstance(mark.path, str) else ""
+        if is_unsafe_bookmark_path(path):
+            self._refuse_remote_bookmark()
             return
-        path, kind, position = self.history.pop()
-        self.window._open_document_target(path, f"page={position + 1}" if kind == "pdf"
-                                          else f"scroll={position}")
+        self.note_departure()
+        window = self.window
+        if mark.kind != "pdf":
+            state = getattr(window, "_tab_state", {}).get(str(Path(mark.path)))
+            if isinstance(state, dict):
+                state["scroll"] = mark.scroll_y
+            renderer = window._renderer
+            if hasattr(renderer, "arm_reading_restore"):
+                renderer.arm_reading_restore(
+                    mark.scroll_y, mark.anchor(), mark.signature or None
+                )
+        position = mark.page if mark.kind == "pdf" else mark.scroll_y
+        opener = getattr(window, "_open_reading_bookmark", None)
+        if callable(opener):
+            opener(path, mark.kind, position)
+            return
+        self._open_location(Location(path, mark.kind, position))
+
+    def _refuse_remote_bookmark(self, message: str = "無法開啟網路或裝置路徑。") -> None:
+        bar = getattr(self.window, "statusBar", None)
+        if callable(bar):
+            bar().showMessage(message, 4000)
+
+    @property
+    def replaying(self) -> bool:
+        return self._replaying
+
+    def _open_location(self, location: Location) -> None:
+        # Plain text has no preview scroll target. Opening the file is enough
+        # and must not ask the editor to leave its document for a preview.
+        if location.kind == "text":
+            self._replaying = True
+            try:
+                self.window._open_file(location.path)
+            finally:
+                self._replaying = False
+            return
+        fragment = (
+            f"page={location.position + 1}" if location.kind == "pdf"
+            else f"scroll={max(0, location.position)}"
+        )
+        self._replaying = True
+        try:
+            self.window._open_document_target(location.path, fragment)
+        finally:
+            self._replaying = False
+
+    def _sync_history_actions(self) -> None:
+        back = self.navigation.can_back()
+        forward = self.navigation.can_forward()
+        self.back_button.setEnabled(back)
+        self.forward_button.setEnabled(forward)
+        for name, enabled in (
+            ("_reading_back_action", back),
+            ("_reading_forward_action", forward),
+        ):
+            action = getattr(self.window, name, None)
+            if action is not None:
+                action.setEnabled(enabled)
+
+    def _reading_time_suffix(self) -> str:
+        if self.window._current_kind != "markdown":
+            return ""
+        estimate = self._cached_estimate()
+        if estimate is None:
+            return ""
+        return status_suffix(estimate, self._reading_ratio)
+
+    def _cached_estimate(self):
+        text, key = self._markdown_source()
+        if text is None:
+            self._estimate_key = None
+            self._estimate = None
+            return None
+        if key == self._estimate_key and self._estimate is not None:
+            return self._estimate
+        self._estimate_key = key
+        self._estimate = estimate_reading_time(text)
+        return self._estimate
+
+    def _markdown_source(self) -> tuple[str | None, tuple]:
+        """Read the open Markdown buffer when it exists, otherwise the file."""
+        window = self.window
+        path = window._current_file
+        if path is None:
+            return None, ()
+        tab_state = getattr(window, "_tab_state", None)
+        state = tab_state.get(str(path), {}) if isinstance(tab_state, dict) else {}
+        document = state.get("editor_document") if isinstance(state, dict) else None
+        if document is not None and hasattr(document, "toPlainText"):
+            try:
+                text = document.toPlainText()
+            except RuntimeError:
+                text = None
+            if isinstance(text, str):
+                revision = document.revision() if hasattr(document, "revision") else 0
+                return text, ("doc", str(path), revision)
+        try:
+            stat = Path(path).stat()
+        except OSError:
+            return None, ()
+        loaded = read_text(Path(path))
+        if loaded is None:
+            return None, ()
+        return loaded[0], ("file", str(path), stat.st_mtime_ns, stat.st_size)
+
+    def _fit_status_text(self, text: str) -> str:
+        metrics = self.status.fontMetrics()
+        width = 500
+        if metrics.horizontalAdvance(text) <= width:
+            return text
+        suffix = _time_suffix(text)
+        if not suffix:
+            return metrics.elidedText(text, Qt.TextElideMode.ElideRight, width)
+        base = text[: -len(suffix)]
+        budget = max(80, width - metrics.horizontalAdvance(suffix))
+        shortened = metrics.elidedText(base, Qt.TextElideMode.ElideRight, budget)
+        return shortened + suffix
+
+    def _default_bookmark_name(self) -> str:
+        path = self.window._current_file
+        return default_bookmark_name(self._active_heading, str(path) if path else "")
+
+    def _ask_name(self, title: str, initial: str) -> str | None:
+        text, ok = QInputDialog.getText(self.dock, title, "名稱", text=initial)
+        if not ok:
+            return None
+        cleaned = " ".join(text.split())
+        return cleaned or None
+
+    def _show_bookmarks(self) -> None:
+        selected = self.bookmark_list.currentItem()
+        selected_id = None
+        if selected is not None:
+            mark = selected.data(Qt.ItemDataRole.UserRole)
+            selected_id = getattr(mark, "id", None)
+        self.bookmark_list.clear()
+        restore = None
+        for mark in self.bookmarks.items:
+            label = f"{mark.name} — {Path(mark.path).name}"
+            item = QListWidgetItem(label)
+            item.setToolTip(f"{mark.name}\n{mark.path}")
+            item.setData(Qt.ItemDataRole.UserRole, mark)
+            self.bookmark_list.addItem(item)
+            if mark.id == selected_id:
+                restore = item
+        if restore is not None:
+            self.bookmark_list.setCurrentItem(restore)
+
+    def _selected_bookmark(self) -> Bookmark | None:
+        item = self.bookmark_list.currentItem()
+        mark = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        return mark if isinstance(mark, Bookmark) else None
+
+    def _activate_bookmark(self, item) -> None:
+        mark = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(mark, Bookmark):
+            self.jump_to_bookmark(mark)
+
+    def _rename_selected_bookmark(self) -> None:
+        mark = self._selected_bookmark()
+        if mark is None:
+            self.window.statusBar().showMessage("請先選取要重新命名的書籤。", 4000)
+            return
+        self.rename_bookmark(mark.id)
+
+    def _delete_selected_bookmark(self) -> None:
+        mark = self._selected_bookmark()
+        if mark is None:
+            self.window.statusBar().showMessage("請先選取要刪除的書籤。", 4000)
+            return
+        self.delete_bookmark(mark.id)
 
     def activate(self, item):
         entry = item.data(Qt.ItemDataRole.UserRole)
