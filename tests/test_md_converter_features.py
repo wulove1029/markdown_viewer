@@ -1,6 +1,6 @@
 """Tests for the upgraded Markdown converter (math, autolink, copy, preview)."""
 
-from app.md_converter import convert, convert_text, set_user_css
+from app.md_converter import convert, convert_text, render_body, set_user_css
 
 
 def test_inline_math_emits_katex():
@@ -32,9 +32,9 @@ def test_footnote_renders():
 
 def test_code_copy_button_present_only_with_code():
     with_code, _ = convert_text("```python\nx=1\n```")
-    assert "copy-btn" in with_code
+    assert 'button("copy-btn"' in with_code
     without, _ = convert_text("no code here")
-    assert "copy-btn" not in without
+    assert 'button("copy-btn"' not in without
 
 
 def test_convert_text_returns_headings():
@@ -80,10 +80,16 @@ def test_safe_html_allowlist_passes_through():
 
 
 def test_unsafe_html_still_escaped():
-    html, _ = convert_text('text <script>alert(1)</script> <div onclick="x">y</div>')
-    assert "<script>" not in html
-    assert "&lt;script&gt;" in html
-    assert "onclick" not in html or "&lt;div" in html
+    source = 'text <script>alert(1)</script> <div onclick="x">y</div>'
+    rendered = render_body(source)
+    # Host reading scripts are appended by _wrap. The document fragment itself
+    # must still escape the author's tags.
+    assert "<script>" not in rendered.body
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered.body
+    assert "onclick" not in rendered.body or "&lt;div" in rendered.body
+    html, _ = convert_text(source)
+    assert rendered.body in html
+    assert html.count("alert(1)") == 1
 
 
 def test_convert_caches_by_mtime(tmp_path, monkeypatch):

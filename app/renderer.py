@@ -47,6 +47,11 @@ from .html_loading import HtmlPreparation
 from .md_converter import RenderCancelled, convert, convert_text, state_page_html
 from .pdf_repair_async import repair_async
 from .pdf_tounicode import repair_radical_tounicode
+from .preview_reading import (
+    compose_interaction_js,
+    load_preview_reading_prefs,
+    preview_prefs_bootstrap_js,
+)
 from .web_security import blocks_file_request, document_host, install_remote_file_guard
 from .worker_relay import WorkerRelay
 
@@ -153,6 +158,9 @@ _UNHANDLED_ESCAPE_JS = r"""
       !qt.webChannelTransport) return;
   new QWebChannel(qt.webChannelTransport, function (channel) {
     var bridge = channel.objects.bridge;
+    if (bridge && typeof window.__mdBindPreviewPrefs === "function") {
+      window.__mdBindPreviewPrefs(bridge);
+    }
     if (!bridge || !bridge.reportUnhandledEscape) return;
     try {
       window.__mdUnhandledEscapeConnect(function (generation) {
@@ -767,6 +775,10 @@ class RendererView(QWebEngineView):
         self.bridge = AnnotationBridge(self)
         self._channel = QWebChannel(self)
         self._channel.registerObject("bridge", self.bridge)
+        self._preview_prefs_json = json.dumps(
+            load_preview_reading_prefs().to_host(), ensure_ascii=False, separators=(",", ":")
+        )
+        self.bridge.previewPrefsChanged.connect(self._on_preview_reading_prefs)
         self._bind_document_page(self.page())
         self._annot_json = "[]"
         self._qwebchannel_js = self._read_resource(":/qtwebchannel/qwebchannel.js")
@@ -781,7 +793,9 @@ class RendererView(QWebEngineView):
         ).read_text(encoding="utf-8")
         # Inline block editing is a preview-mode affordance; the window turns it
         # off whenever the text editor takes over the buffer.
-        self._reading_media_js = (Path(__file__).resolve().parent.parent / "assets" / "reading_media.js").read_text(encoding="utf-8")
+        assets = Path(__file__).resolve().parent.parent / "assets"
+        self._reading_logic_js = (assets / "reading_logic.js").read_text(encoding="utf-8")
+        self._reading_media_js = (assets / "reading_media.js").read_text(encoding="utf-8")
         self._inline_edit_enabled = True
         # v2 "click to edit": off by default so a RendererView the window never
         # explicitly opts in (e.g. the split-mode preview pane) never arms the
@@ -809,6 +823,7 @@ class RendererView(QWebEngineView):
             page.settings().setAttribute(
                 QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, False)
         self._install_unhandled_escape_watch(page)
+        self._install_preview_prefs_script()
         page.setWebChannel(self._channel)
 
         def loaded(ok):
@@ -844,6 +859,26 @@ class RendererView(QWebEngineView):
         script.setRunsOnSubFrames(False)
         script.setSourceCode(self._unhandled_escape_watch_js())
         scripts.insert(script)
+
+    def _install_preview_prefs_script(self):
+        """Give the next document the host copy of code-tool and ruler prefs."""
+        page = self.page()
+        scripts = page.scripts()
+        for script in scripts.find("markdown-viewer-preview-prefs"):
+            scripts.remove(script)
+        script = QWebEngineScript()
+        script.setName("markdown-viewer-preview-prefs")
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(False)
+        script.setSourceCode(preview_prefs_bootstrap_js(self._preview_prefs_json))
+        scripts.insert(script)
+
+    def _on_preview_reading_prefs(self, payload: str):
+        if not isinstance(payload, str) or not payload:
+            return
+        self._preview_prefs_json = payload
+        self._install_preview_prefs_script()
 
     def _rotate_document_page(self):
         """Release Chromium document/process state; history clearing is insufficient."""
@@ -1622,7 +1657,7 @@ class RendererView(QWebEngineView):
                 + self._qwebchannel_js
                 + "\n"
                 + _UNHANDLED_ESCAPE_JS
-                + "\n" + self._reading_media_js
+                + "\n" + compose_interaction_js(self._reading_logic_js, self._reading_media_js)
             )
             return
         boot = ("window.mdCode && window.mdCode.ensureAll();" if self._annot_json != "[]" else "")
@@ -1643,7 +1678,7 @@ class RendererView(QWebEngineView):
             + self._qwebchannel_js
             + "\n"
             + self._annotations_js
-            + "\n" + self._reading_media_js
+            + "\n" + compose_interaction_js(self._reading_logic_js, self._reading_media_js)
             + "\n"
             # Injected before inline_edit.js on purpose: opening a table
             # editor checks for window.__tableEdit as soon as it boots.
