@@ -15,7 +15,7 @@ Pipeline per fragment (one reused, never-shown ``QWebEnginePage``):
    fonts are loaded, then measure its bounding box.
 4. ``printToPdf`` (bytes callback) into a one-page PDF sized to that box — the
    page *is* the fragment, so there is no "tiny formula in a sea of white".
-5. Rasterize the page with PyMuPDF at high DPI, tag the PNG's DPI so PowerPoint
+5. Rasterize the page with pypdfium2 at high DPI, tag the PNG's DPI so PowerPoint
    sizes it physically (a small formula stays small), and save it.
 
 Every step has a watchdog; any failure returns ``None`` so the caller falls
@@ -40,9 +40,10 @@ from PySide6.QtGui import QPageLayout, QPageSize
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 
 try:
-    import pymupdf
+    from .pdf_engine import pdfium_available, render_page_png
 except Exception:  # pragma: no cover - optional at runtime
-    pymupdf = None
+    pdfium_available = lambda: False  # noqa: E731
+    render_page_png = None
 
 from .md_converter import _FULL_CSS, _katex_html, _mermaid_script
 from .web_security import PREVIEW_CSP, csp_meta, install_remote_file_guard
@@ -127,7 +128,7 @@ class FragmentRenderer:
     # ------------------------------------------------------------------
     def provide(self, kind: str, source: str):
         """image_provider(kind, source) -> png path or None."""
-        if pymupdf is None or kind not in ("mermaid", "math"):
+        if not pdfium_available() or kind not in ("mermaid", "math"):
             return None
         key = (kind, source)
         if key in self._cache:
@@ -351,23 +352,20 @@ class FragmentRenderer:
 
     def _rasterize(self, pdf_bytes, kind):
         dpi = _DPI[kind]
-        doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
-        try:
-            page = doc[0]
-            zoom = dpi / 72.0
-            max_px = max(page.rect.width, page.rect.height) * zoom
-            if max_px > _MAX_PX:
-                zoom *= _MAX_PX / max_px
-                dpi = max(1, int(round(72 * zoom)))
-            mat = pymupdf.Matrix(zoom, zoom)
-            pix = page.get_pixmap(matrix=mat, alpha=False)
-            try:
-                pix.set_dpi(dpi, dpi)  # so PowerPoint sizes the image physically
-            except Exception:
-                log.debug("_rasterize: optional operation failed", exc_info=True)
-            self._n += 1
-            out = self._tmp / f"frag_{self._n}.png"
-            pix.save(str(out))
-            return str(out)
-        finally:
-            doc.close()
+        from .pdf_engine import page_size
+
+        size = page_size(pdf_bytes, 0)
+        if size is None or render_page_png is None:
+            return None
+        zoom = dpi / 72.0
+        max_px = max(size[0], size[1]) * zoom
+        if max_px > _MAX_PX:
+            zoom *= _MAX_PX / max_px
+            dpi = max(1, int(round(72 * zoom)))
+        png = render_page_png(pdf_bytes, 0, scale=zoom, dpi=dpi)
+        if not png:
+            return None
+        self._n += 1
+        out = self._tmp / f"frag_{self._n}.png"
+        out.write_bytes(png)
+        return str(out)

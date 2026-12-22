@@ -167,13 +167,16 @@ def main():
         suffix = {"markdown": ".md", "text": ".txt", "pdf": ".pdf"}[args.kind]
         path = folder / (name + suffix)
         if args.kind == "pdf":
-            import pymupdf
-            doc = pymupdf.open()
-            for number in range(args.size):
-                page = doc.new_page()
-                page.insert_text((60, 80), f"{name} PAGE {number + 1}")
-            doc.save(path)
-            doc.close()
+            from tests.pdf_fixtures import write_pdf
+
+            write_pdf(
+                path,
+                pages=args.size,
+                texts=[
+                    (number, 60, 80, f"{name} PAGE {number + 1}", 11)
+                    for number in range(args.size)
+                ],
+            )
         else:
             if args.kind == "markdown":
                 from tools.benchmark_markdown_first_load import generate_doc

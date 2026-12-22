@@ -1,7 +1,8 @@
 """Sioyek-style PDF reference detection and target lookup.
 
-Parsing and lookup are pure so tests do not need a document. PyMuPDF is loaded
-only when a real file must be scanned, and a missing module returns no targets.
+Parsing and lookup are pure so tests do not need a document. The PDF engine is
+loaded only when a real file must be scanned, and a missing module returns no
+targets.
 """
 
 from __future__ import annotations
@@ -10,7 +11,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .pymupdf_loader import load_pymupdf
+from .pdf_engine import page_words as engine_page_words
+from .pdf_engine import pdfium_available, render_clip_png
 
 _FIGURE = re.compile(
     r"\b(?:figure|fig\.?)\s*(\d+(?:\.\d+)*)",
@@ -284,59 +286,55 @@ def reference_at(
     return None
 
 
-def words_from_fitz_page(page) -> list[TextWord]:
+def words_from_engine_page(path, page: int, password: str = "") -> list[TextWord]:
     words: list[TextWord] = []
-    for item in page.get_text("words"):
-        if len(item) < 5:
+    for text, x0, y0, x1, y1 in engine_page_words(path, page, password):
+        cleaned = str(text).strip()
+        if not cleaned:
             continue
-        text = str(item[4]).strip()
-        if not text:
-            continue
-        words.append(
-            TextWord(text, float(item[0]), float(item[1]), float(item[2]), float(item[3]))
-        )
+        words.append(TextWord(cleaned, float(x0), float(y0), float(x1), float(y1)))
     return words
 
 
 def scan_document_targets(
     path: str | Path, password: str = "", cancel=None
 ) -> dict[tuple[str, str], JumpTarget]:
-    """Scan captions and headings. Returns {} when PyMuPDF cannot open the file.
+    """Scan captions and headings. Returns {} when the PDF engine cannot open the file.
 
     Pages are indexed one at a time so a long document does not keep every
     word box in memory. A set *cancel* event stops the scan between pages.
     """
-    fitz = load_pymupdf()
-    if fitz is None or not path:
+    if not pdfium_available() or not path:
         return {}
+    from .pdf_engine import PDFIUM_LOCK, open_pdfium
+
     index: dict[tuple[str, str], JumpTarget] = {}
     try:
-        with fitz.open(str(path)) as document:
-            if document.needs_pass and not document.authenticate(password or ""):
+        with PDFIUM_LOCK:
+            document = open_pdfium(path, password)
+            if document is None:
                 return {}
-            for page_index in range(document.page_count):
-                if cancel is not None and cancel.is_set():
-                    return {}
-                for target in targets_from_words(
-                    words_from_fitz_page(document[page_index]), page_index
-                ):
-                    index.setdefault((target.kind, target.label), target)
+            try:
+                page_count = len(document)
+            finally:
+                document.close()
+        for page_index in range(page_count):
+            if cancel is not None and cancel.is_set():
+                return {}
+            for target in targets_from_words(
+                words_from_engine_page(path, page_index, password), page_index
+            ):
+                index.setdefault((target.kind, target.label), target)
     except Exception:
         return {}
     return index
 
 
 def page_words(path: str | Path, page: int, password: str = "") -> list[TextWord]:
-    fitz = load_pymupdf()
-    if fitz is None or not path or page < 0:
+    if not pdfium_available() or not path or page < 0:
         return []
     try:
-        with fitz.open(str(path)) as document:
-            if document.needs_pass and not document.authenticate(password or ""):
-                return []
-            if page >= document.page_count:
-                return []
-            return words_from_fitz_page(document[page])
+        return words_from_engine_page(path, page, password)
     except Exception:
         return []
 
@@ -350,28 +348,26 @@ def render_target_png(
     max_width: int = 420,
     password: str = "",
 ) -> bytes | None:
-    """Render a horizontal band around *y*. None when PyMuPDF is unavailable."""
-    fitz = load_pymupdf()
-    if fitz is None or not path or page < 0:
+    """Render a horizontal band around *y*. None when the PDF engine is unavailable."""
+    if not pdfium_available() or not path or page < 0:
         return None
+    from .pdf_engine import page_size
+
     try:
-        with fitz.open(str(path)) as document:
-            if document.needs_pass and not document.authenticate(password or ""):
-                return None
-            if page >= document.page_count:
-                return None
-            pdf_page = document[page]
-            rect = pdf_page.rect
-            top = max(0.0, float(y) - 16.0)
-            bottom = min(float(rect.height), top + max(48.0, float(band_height)))
-            clip = fitz.Rect(0.0, top, float(rect.width), bottom)
-            zoom = max_width / max(1.0, float(rect.width))
-            pixmap = pdf_page.get_pixmap(
-                matrix=fitz.Matrix(zoom, zoom),
-                clip=clip,
-                alpha=False,
-            )
-            return pixmap.tobytes("png")
+        size = page_size(path, page, password)
+        if size is None:
+            return None
+        width, height = size
+        top = max(0.0, float(y) - 16.0)
+        bottom = min(float(height), top + max(48.0, float(band_height)))
+        zoom = max_width / max(1.0, float(width))
+        return render_clip_png(
+            path,
+            page,
+            (0.0, top, float(width), bottom),
+            zoom=zoom,
+            password=password,
+        )
     except Exception:
         return None
 

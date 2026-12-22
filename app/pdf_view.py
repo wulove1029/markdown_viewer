@@ -59,9 +59,6 @@ from PySide6.QtWidgets import (
     QToolTip,
 )
 
-# PyMuPDF is only needed for outline extraction, yet importing it costs about
-# half a second on a cold start (native DLLs), so it is loaded on first use
-# instead of at startup: most sessions begin with a Markdown file, not a PDF.
 from . import pdf_annotation_overlay, pdf_metadata_cache
 from .pdf_annotation_card import PdfAnnotationCard
 from .pdf_embedded_annotations import (
@@ -71,6 +68,7 @@ from .pdf_embedded_annotations import (
 from .pdf_embedded_annotations import (
     tooltip_text as embedded_annotation_tooltip,
 )
+from .pdf_engine import extract_outline as extract_pdf_outline
 from .pdf_highlights import DEFAULT_COLOR
 from .pdf_jump_preview import PdfJumpPreview
 from .pdf_night import next_night_mode, normalize_night_mode, recolor_image
@@ -107,7 +105,6 @@ from .pdf_smart_jump import (
     should_preview,
 )
 from .pdf_thumbnails import THUMB_WIDTH, PdfThumbnailSidebar
-from .pymupdf_loader import load_pymupdf as _pymupdf
 from .theme import LIGHT, Theme, apply_menu_theme
 from .worker_relay import WorkerRelay
 
@@ -172,23 +169,12 @@ def extract_outline(path, password: str = "") -> list[tuple[int, str, int]]:
     Pure function (no Qt) so it is testable without constructing a widget.
     *password* unlocks an encrypted PDF before its bookmarks can be read; pass
     the password the viewer already accepted (empty string for normal files).
-    Encrypted PDFs raise from ``get_toc`` until authenticated, so an empty or
+    Encrypted PDFs stay unreadable until authenticated, so an empty or
     wrong password degrades to an empty outline rather than crashing.
     """
-    mupdf = _pymupdf()
-    if mupdf is None or not path:
+    if not path:
         return []
-    try:
-        with mupdf.open(str(path)) as doc:
-            if doc.needs_pass and not doc.authenticate(password or ""):
-                return []
-            toc = doc.get_toc()  # [[level, title, page1based], ...]
-    except Exception:
-        return []
-    return [
-        (max(1, int(level)), str(title), max(0, int(page) - 1))
-        for level, title, page in toc
-    ]
+    return extract_pdf_outline(path, password)
 
 
 class _PdfOutlineTask(QRunnable):
@@ -393,7 +379,7 @@ class PdfView(QAbstractScrollArea):
         # ``(file_name, attempt_index) -> str | None``; None means cancel.
         self._password_prompt = self._default_password_prompt
 
-        # PyMuPDF must reopen the file to extract bookmarks. Submit that work
+        # The outline reader must reopen the file to extract bookmarks. Submit that work
         # only after visible PDF content has painted, and keep it off the GUI
         # thread. Generation/path checks discard late results after a tab switch
         # or reload, including the same path loaded again.
@@ -1871,7 +1857,7 @@ class PdfView(QAbstractScrollArea):
             self._first_painted_generation = self._load_generation
             self._outline_submit_generation = self._load_generation
             # Queue submission so paintEvent returns before the worker can
-            # contend for the GIL while PyMuPDF opens the file.
+            # contend for the GIL while the outline reader opens the file.
             self._outline_submit_timer.start(0)
 
     def _paint_placeholder(self, painter):

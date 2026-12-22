@@ -10,16 +10,24 @@ from app import pdf_flow, pdf_metadata_cache
 from app.pdf_notes import PdfNote, PdfNoteStore
 from app.pdf_render_cache import PdfRenderCache, PdfRenderMeta
 from app.pdf_view import PdfView
-
-pymupdf = pytest.importorskip("pymupdf")
+from tests.pdf_fixtures import write_pdf
 
 
 def make_pdf(path, pages=3):
-    with pymupdf.open() as doc:
-        for index in range(pages):
-            page = doc.new_page(width=600 if index % 2 else 420, height=800 + index % 3 * 40)
-            page.insert_text((40, 60), f"page {index}")
-        doc.save(path)
+    # Mixed page sizes: write the first page, then append the rest.
+    from pypdf import PdfReader, PdfWriter
+    writer = PdfWriter()
+    for index in range(pages):
+        tmp = Path(str(path) + f".{index}.pdf")
+        write_pdf(
+            tmp,
+            width=600 if index % 2 else 420,
+            height=800 + index % 3 * 40,
+            texts=[(0, 40, 60, f"page {index}", 11)],
+        )
+        writer.append(PdfReader(str(tmp)))
+    with open(path, "wb") as handle:
+        writer.write(handle)
     return path
 
 

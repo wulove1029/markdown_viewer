@@ -1,6 +1,5 @@
 """Wave 4.2A PDF reading upgrades: night mode, ruler, thumbnails, layout, smart jump."""
 
-
 import pytest
 from PySide6.QtCore import QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QImage, QKeyEvent
@@ -45,8 +44,7 @@ from app.pdf_smart_jump import (
 )
 from app.pdf_thumbnails import PdfThumbnailSidebar, visible_thumbnail_indexes
 from app.pdf_view import PdfView
-
-pymupdf = pytest.importorskip("pymupdf")
+from tests.pdf_fixtures import write_pdf
 
 
 def _word(text, x, y, w=None, h=10):
@@ -202,16 +200,19 @@ def test_smart_jump_parses_references_and_resolves_targets():
     assert left >= 8 and top >= 8
 
 
-def test_smart_jump_scan_and_preview_use_pymupdf(tmp_path):
+def test_smart_jump_scan_and_preview_use_pdf_engine(tmp_path):
     path = tmp_path / "refs.pdf"
-    document = pymupdf.open()
-    first = document.new_page(width=400, height=500)
-    first.insert_text((40, 60), "See Figure 1 and [7]", fontsize=14)
-    second = document.new_page(width=400, height=500)
-    second.insert_text((40, 80), "Figure 1. Apparatus", fontsize=14)
-    second.insert_text((40, 420), "[7] Prior work", fontsize=14)
-    document.save(path)
-    document.close()
+    write_pdf(
+        path,
+        pages=2,
+        width=400,
+        height=500,
+        texts=[
+            (0, 40, 60, "See Figure 1 and [7]", 14),
+            (1, 40, 80, "Figure 1. Apparatus", 14),
+            (1, 40, 420, "[7] Prior work", 14),
+        ],
+    )
 
     targets = scan_document_targets(path)
     assert targets[("figure", "1")].page == 1
@@ -229,18 +230,14 @@ def test_smart_jump_scan_stops_when_cancelled(tmp_path):
     from threading import Event
 
     path = tmp_path / "cancel.pdf"
-    document = pymupdf.open()
-    page = document.new_page(width=300, height=400)
-    page.insert_text((40, 60), "Figure 1. Apparatus", fontsize=14)
-    document.save(path)
-    document.close()
+    write_pdf(path, width=300, height=400, texts=[(0, 40, 60, "Figure 1. Apparatus", 14)])
     cancel = Event()
     cancel.set()
     assert scan_document_targets(path, cancel=cancel) == {}
 
 
-def test_smart_jump_falls_back_when_pymupdf_missing(monkeypatch, tmp_path):
-    monkeypatch.setattr("app.pdf_smart_jump.load_pymupdf", lambda: None)
+def test_smart_jump_falls_back_when_engine_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr("app.pdf_smart_jump.pdfium_available", lambda: False)
     assert scan_document_targets(tmp_path / "missing.pdf") == {}
     assert page_words(tmp_path / "missing.pdf", 0) == []
     assert render_target_png(tmp_path / "missing.pdf", 0, 10) is None
@@ -272,13 +269,14 @@ def test_pdf_reading_prefs_roundtrip(tmp_path):
 @pytest.fixture
 def reading_pdf(tmp_path):
     path = tmp_path / "view.pdf"
-    document = pymupdf.open()
-    for index in range(4):
-        page = document.new_page(width=300, height=400)
-        page.insert_text((36, 48), f"Page {index + 1} Figure 1", fontsize=16)
-        page.draw_rect((20, 20, 280, 380), color=(0, 0, 0), width=1)
-    document.save(path)
-    document.close()
+    write_pdf(
+        path,
+        pages=4,
+        width=300,
+        height=400,
+        texts=[(i, 36, 48, f"Page {i + 1} Figure 1", 16) for i in range(4)],
+        drawings=[("rect", i, 20, 20, 280, 380, (0, 0, 0), False) for i in range(4)],
+    )
     return path
 
 

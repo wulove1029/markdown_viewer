@@ -8,12 +8,14 @@ font whose ToUnicode maps a shared glyph to a Kangxi radical, and a
 from __future__ import annotations
 
 import re
+from io import BytesIO
 
-import fitz
 import pytest
+from pypdf import PdfReader
 
 from app import atomic_io, pdf_tounicode
 from app.pdf_tounicode import repair_radical_tounicode, repair_radical_tounicode_bytes
+from tests.pdf_fixtures import encrypt_bytes
 
 _FONT = (
     b"<< /Type /Font /Subtype /Type0 /BaseFont /Shared /Encoding /Identity-H"
@@ -81,14 +83,24 @@ def _pdf(content: bytes, cmap_body: str, form: bytes | None = None) -> bytes:
 
 def _tounicode_text(data: bytes) -> str:
     """What extractors that ignore /ActualText (pypdf and others) return."""
-    flags = fitz.TEXTFLAGS_TEXT | fitz.TEXT_IGNORE_ACTUALTEXT
-    with fitz.open(stream=data, filetype="pdf") as document:
-        return "".join(page.get_text(flags=flags) for page in document).strip()
+    reader = PdfReader(BytesIO(data))
+    return "".join(page.extract_text() or "" for page in reader.pages).strip()
 
 
 def _cmap_text(data: bytes) -> str:
-    with fitz.open(stream=data, filetype="pdf") as document:
-        return document.xref_stream(7).decode("latin-1")
+    reader = PdfReader(BytesIO(data))
+    font = reader.pages[0]["/Resources"]["/Font"]["/F1"].get_object()
+    stream = font["/ToUnicode"]
+    data_bytes = (
+        stream.get_data() if hasattr(stream, "get_data") else stream.get_object().get_data()
+    )
+    return data_bytes.decode("latin-1")
+
+
+def _page_content(data: bytes) -> bytes:
+    reader = PdfReader(BytesIO(data))
+    contents = reader.pages[0]["/Contents"]
+    return contents.get_data()
 
 
 SPAN_ONE = b"/Span<</ActualText <FEFF4E00> >> BDC\n<0001> Tj\nEMC\n"
@@ -105,9 +117,8 @@ def test_shared_glyph_is_mapped_back_to_the_unified_ideograph():
     assert _tounicode_text(repaired) == "一、"
     assert "<0001> <4E00>" in _cmap_text(repaired)
     # Rendering inputs are untouched: same page content, ActualText kept.
-    with fitz.open(stream=repaired, filetype="pdf") as document:
-        assert document.xref_stream(4) == content
-        assert document[0].get_text().strip() == "一、"
+    assert _page_content(repaired) == content
+    assert _tounicode_text(repaired) == "一、"
 
 
 def test_bfrange_entries_are_split_and_other_codes_survive():
@@ -186,7 +197,11 @@ def test_broken_or_missing_files_are_never_touched(tmp_path, monkeypatch):
     assert broken.read_bytes() == b"%PDF-1.4\n/ToUnicode garbage"
     assert repair_radical_tounicode(tmp_path / "missing.pdf") == 0
 
-    monkeypatch.setattr(pdf_tounicode, "load_pymupdf", lambda: None)
+    monkeypatch.setattr(
+        pdf_tounicode,
+        "open_pdf_bytes",
+        lambda _data: (_ for _ in ()).throw(RuntimeError("no engine")),
+    )
     data = _pdf(b"BT /F1 12 Tf " + SPAN_ONE + b"ET",
                 "1 beginbfchar\n<0001> <2F00>\nendbfchar\n")
     assert repair_radical_tounicode_bytes(data) == (0, data)
@@ -242,14 +257,10 @@ def test_conflicting_evidence_prefers_the_unified_ideograph(actual_texts, expect
 def test_encrypted_files_are_never_rewritten(tmp_path):
     plain = _pdf(b"BT /F1 12 Tf 10 50 Td " + SPAN_ONE + b"ET", ONE_RADICAL)
     assert repair_radical_tounicode_bytes(plain)[0] == 1
-    with fitz.open(stream=plain, filetype="pdf") as document:
-        # Owner password only: opens without a password, permissions restricted.
-        locked = document.tobytes(
-            encryption=fitz.PDF_ENCRYPT_AES_128, owner_pw="owner", user_pw="",
-            permissions=fitz.PDF_PERM_PRINT,
-        )
-    with fitz.open(stream=locked, filetype="pdf") as document:
-        assert not document.needs_pass
+    locked = encrypt_bytes(plain, user_pw="", owner_pw="owner")
+    reader = PdfReader(BytesIO(locked))
+    assert reader.is_encrypted
+    assert reader.decrypt("")
 
     assert repair_radical_tounicode_bytes(locked) == (0, locked)
     path = tmp_path / "locked.pdf"

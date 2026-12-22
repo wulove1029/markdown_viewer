@@ -12,7 +12,6 @@ import json
 import os
 import re
 
-import fitz
 import pytest
 from PySide6.QtCore import (
     QEventLoop,
@@ -2287,22 +2286,26 @@ def test_prepared_wysiwyg_pdf_contains_full_document_without_editor_chrome(
             "printShell": False,
         }
 
-        with fitz.open(pdf_path) as document:
-            assert document.page_count >= 2
-            page_text = [page.get_text().strip() for page in document]
-            assert all(page_text), "The prepared PDF contains a blank trailing page"
-            combined = "\n".join(page_text)
-            assert top_marker in combined
-            assert heading_marker in combined
-            assert list_marker in combined
-            assert table_marker in combined
-            assert code_marker in combined
-            assert bottom_marker in combined
-            assert toolbar_marker not in combined
-            top_rects = document[0].search_for(top_marker)
-            assert top_rects, "The document start is missing from PDF page 1"
-            assert top_rects[0].y0 < 72
-            assert top_rects[0].x0 < 120
+        from app.pdf_engine import page_words
+        from tests.pdf_fixtures import pdf_page_count, pdf_page_texts
+
+        assert pdf_page_count(pdf_path) >= 2
+        page_text = [text.strip() for text in pdf_page_texts(pdf_path)]
+        assert all(page_text), "The prepared PDF contains a blank trailing page"
+        combined = "\n".join(page_text)
+        assert top_marker in combined
+        assert heading_marker in combined
+        assert list_marker in combined
+        assert table_marker in combined
+        assert code_marker in combined
+        assert bottom_marker in combined
+        assert toolbar_marker not in combined
+        top_rects = [
+            word for word in page_words(pdf_path, 0) if top_marker in word[0]
+        ]
+        assert top_rects, "The document start is missing from PDF page 1"
+        assert top_rects[0][1] < 72
+        assert top_rects[0][0] < 120
     finally:
         _dispose(view)
 

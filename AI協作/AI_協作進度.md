@@ -120,6 +120,15 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 13:10 — Track P1 移除 PyMuPDF 並改接 pypdfium2／pypdf〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 從 `origin/main` 的 `dfb1dc2` 開分支 `cursor/remove-pymupdf-pdf-engine-8b89`。本環境沒有派工器，直接實作並開 PR，不合併。
+- 新增 `app/pdf_engine.py`（pypdfium2 渲染／詞框／幾何，pypdf 目錄／連結／加密）與 `app/pdf_structure.py`（ToUnicode xref 適配）。刪除 `app/pymupdf_loader.py`。`app/pdf_view.py` 只改大綱入口；`app/window.py`、`installer.iss`、`EULA.txt`、`app/i18n.py` 未改。
+- 內嵌註解讀寫、ToUnicode 修復、智慧跳轉預覽與片段點陣化改走新引擎。註解寫入維持增量儲存，刪除父註解時一併拿掉 `/IRT` 回覆。`requirements.txt`／`requirements.lock` 改列 `pypdfium2`、`pypdf`、`cryptography`；`markdown_viewer.spec` 收集 `pypdfium2_raw` 動態庫。
+- **驗證**（Linux／Python 3.12.3；CI 目標 3.13）：`ruff check .` 通過。`mypy --platform win32` 在此環境只剩既有的 `app/diagnostics.py:72`（`main` 的 Windows CI 已通過）。`tests/test_pdf_*.py` 與相關匯出／工作階段測試 → 469 passed, 16 skipped。`app/`、`tests/`、`tools/`、requirements 與打包設定已無 `fitz`／`PyMuPDF` 執行期依賴。CLI 子程序在這台機器無法載入 xcb，與本次遷移無關。
+**→ 下一棒**：推送 PR，等 Windows CI。不要合併。
+
 ### 2026-12-22 11:35 — 把 main 的 QMenu 修正合進 AI Agents 移除分支〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

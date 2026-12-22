@@ -17,7 +17,7 @@ def renderer():
 
 def test_transient_fragment_failure_retries_then_caches_success(renderer, monkeypatch):
     attempts = []
-    monkeypatch.setattr(module, "pymupdf", object())
+    monkeypatch.setattr(module, "pdfium_available", lambda: True)
 
     def render(kind, source):
         attempts.append(source)
@@ -35,12 +35,12 @@ def test_transient_fragment_failure_retries_then_caches_success(renderer, monkey
 
 def test_permanent_failure_is_bounded_and_missing_backend_degrades(renderer, monkeypatch):
     attempts = []
-    monkeypatch.setattr(module, "pymupdf", object())
+    monkeypatch.setattr(module, "pdfium_available", lambda: True)
     monkeypatch.setattr(renderer, "_render_one", lambda *args: attempts.append(args))
     for _ in range(4):
         assert renderer.provide("mermaid", "bad") is None
     assert len(attempts) == 2
-    monkeypatch.setattr(module, "pymupdf", None)
+    monkeypatch.setattr(module, "pdfium_available", lambda: False)
     assert renderer.provide("math", "new") is None
     assert len(attempts) == 2
 
