@@ -39,6 +39,19 @@ def is_unsafe_mention_path(path: str | Path | None) -> bool:
     return is_network_path_link(text)
 
 
+def resolved_mention_path(path: str | Path | None) -> Path | None:
+    """Resolve *path* and reject UNC / device targets after symlink expansion."""
+    if path is None or is_unsafe_mention_path(path):
+        return None
+    try:
+        resolved = Path(path).expanduser().resolve(strict=False)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if is_unsafe_mention_path(resolved):
+        return None
+    return resolved
+
+
 def document_needles(path: str | Path, text: str | None = None) -> tuple[str, ...]:
     """Return the H1 title and filename stem used as mention needles."""
     needles: list[str] = []
@@ -110,9 +123,9 @@ def scan_unlinked_mentions(
     needles: tuple[str, ...] | None = None,
 ) -> list[UnlinkedMention]:
     """Scan library Markdown for unlinked mentions of the current note."""
-    if is_unsafe_mention_path(current_path):
+    current = resolved_mention_path(current_path)
+    if current is None:
         return []
-    current = Path(current_path)
     wanted = needles if needles is not None else document_needles(current, current_text)
     if not wanted:
         return []
@@ -148,33 +161,34 @@ def _iter_markdown_files(roots) -> list[Path]:
     seen: set[str] = set()
     excluded = load_excluded_folders()
     for root in roots or ():
-        if is_unsafe_mention_path(root):
+        root_path = resolved_mention_path(root)
+        if root_path is None:
             continue
-        root_path = Path(root)
         try:
             if not root_path.is_dir():
                 continue
         except OSError:
             continue
         for dirpath, dirnames, filenames in os.walk(root_path):
-            if is_unsafe_mention_path(dirpath):
+            resolved_dir = resolved_mention_path(dirpath)
+            if resolved_dir is None:
                 dirnames[:] = []
                 continue
             try:
-                relative_parent = Path(dirpath).relative_to(root_path)
+                relative_parent = resolved_dir.relative_to(root_path)
             except ValueError:
                 relative_parent = Path(dirpath)
             dirnames[:] = [
                 name
                 for name in dirnames
-                if not is_unsafe_mention_path(Path(dirpath) / name)
+                if resolved_mention_path(Path(dirpath) / name) is not None
                 and not should_skip_directory(relative_parent / name, excluded)
             ]
             for filename in filenames:
                 if Path(filename).suffix.lower() not in MARKDOWN_EXTENSIONS:
                     continue
-                path = Path(dirpath) / filename
-                if is_unsafe_mention_path(path):
+                path = resolved_mention_path(Path(dirpath) / filename)
+                if path is None:
                     continue
                 key = _path_key(path)
                 if key in seen:
@@ -187,9 +201,9 @@ def _iter_markdown_files(roots) -> list[Path]:
 
 
 def _read_local_text(path: str | Path) -> str | None:
-    if is_unsafe_mention_path(path):
+    target = resolved_mention_path(path)
+    if target is None:
         return None
-    target = Path(path)
     try:
         if not target.is_file():
             return None
@@ -201,7 +215,7 @@ def _read_local_text(path: str | Path) -> str | None:
 
 
 def _path_key(path: Path) -> str:
-    try:
-        return os.path.normcase(str(path.resolve()))
-    except OSError:
-        return os.path.normcase(str(path))
+    resolved = resolved_mention_path(path)
+    if resolved is None:
+        return ""
+    return os.path.normcase(str(resolved))

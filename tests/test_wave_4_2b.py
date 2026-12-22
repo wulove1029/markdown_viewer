@@ -9,15 +9,18 @@ from types import SimpleNamespace
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QListWidget, QMainWindow, QPushButton
 
+from app.accessibility import find_shortcut_conflicts
 from app.backlinks_panel import BacklinksPanel
-from app.compare_view import ComparePane
+from app.compare_view import LIBRARY_CACHE_TTL_S, ComparePane, _library_markdown_files
 from app.portal_refs import (
+    PORTAL_MAX_FILE_BYTES,
     PortalStore,
     choose_portal_target,
     is_unsafe_portal_path,
     new_binding,
     parse_document_refs,
     resolve_document_ref,
+    resolved_portal_path,
 )
 from app.reading_list import (
     ReadingListStore,
@@ -29,11 +32,13 @@ from app.reading_position import (
     remember_reading_position,
     remember_reading_progress,
 )
+from app.shortcuts import ALL_SHORTCUTS, WINDOW_SHORTCUTS
 from app.unlinked_mentions import (
     UnlinkedMention,
     document_needles,
     find_unlinked_mentions_in_text,
     is_unsafe_mention_path,
+    resolved_mention_path,
     scan_unlinked_mentions,
 )
 from app.window import MainWindow
@@ -414,3 +419,98 @@ def test_compare_portal_toggle_jumps_only_when_enabled(
     assert pane.last_portal_target is None
     assert previous is not None
     qapp.processEvents()
+
+
+def test_portal_refuses_paths_outside_library_roots(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    current = vault / "note.md"
+    outside = tmp_path / "secret.md"
+    current.write_text("# Note\n\nSee [secret](../secret.md).\n", encoding="utf-8")
+    outside.write_text("# Secret\n\nHidden\n", encoding="utf-8")
+    refs = parse_document_refs(current.read_text(encoding="utf-8"), around_line=3)
+    markdown = next(ref for ref in refs if ref.kind == "markdown")
+    resolved = resolve_document_ref(
+        markdown,
+        current_path=str(current),
+        current_text=current.read_text(encoding="utf-8"),
+        library_files=[outside],
+        library_roots=[vault],
+    )
+    assert resolved is None
+    inside = vault / "secret.md"
+    inside.write_text("# Secret\n\nVisible\n", encoding="utf-8")
+    allowed = resolve_document_ref(
+        markdown.__class__("markdown", "secret.md", "secret.md", "", 3),
+        current_path=str(current),
+        current_text="# Note\n\nSee [secret](secret.md).\n",
+        library_files=[inside],
+        library_roots=[vault],
+    )
+    assert allowed is not None
+    assert Path(allowed.path).name == "secret.md"
+
+
+def test_portal_read_respects_size_limit(tmp_path):
+    from app.portal_refs import _read_if_needed
+
+    note = tmp_path / "big.md"
+    note.write_bytes(b"# Title\n" + b"x" * (PORTAL_MAX_FILE_BYTES + 8))
+    assert _read_if_needed(str(note), None, [tmp_path]) == ""
+    small = tmp_path / "small.md"
+    small.write_text("# Title\n\nBody\n", encoding="utf-8")
+    assert "# Title" in _read_if_needed(str(small), None, [tmp_path])
+
+
+def test_portal_and_mentions_recheck_unc_after_resolve(tmp_path, monkeypatch):
+    note = tmp_path / "note.md"
+    note.write_text("# Note\n", encoding="utf-8")
+    real_resolve = Path.resolve
+
+    def fake_resolve(self, *args, **kwargs):
+        if Path(self).name == "note.md":
+            return Path(r"\\host\share\note.md")
+        return real_resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", fake_resolve)
+    assert resolved_portal_path(note) is None
+    assert resolved_mention_path(note) is None
+    assert scan_unlinked_mentions(note, [tmp_path]) == []
+
+
+def test_portal_tick_library_cache_and_file_limit(tmp_path, monkeypatch):
+    for index in range(5):
+        (tmp_path / f"n{index}.md").write_text(f"# N{index}\n", encoding="utf-8")
+    window = SimpleNamespace(_link_roots=lambda: [tmp_path])
+    walks = {"count": 0}
+    real_walk = __import__("os").walk
+
+    def counting_walk(*args, **kwargs):
+        walks["count"] += 1
+        return real_walk(*args, **kwargs)
+
+    monkeypatch.setattr("app.compare_view.os.walk", counting_walk)
+    cache: dict[str, object] = {}
+    first = _library_markdown_files(window, cache=cache, now=10.0, limit=3)
+    second = _library_markdown_files(
+        window, cache=cache, now=10.0 + LIBRARY_CACHE_TTL_S / 2, limit=3
+    )
+    assert len(first) == 3
+    assert first == second
+    assert walks["count"] == 1
+    third = _library_markdown_files(
+        window, cache=cache, now=10.0 + LIBRARY_CACHE_TTL_S + 0.1, limit=3
+    )
+    assert len(third) == 3
+    assert walks["count"] == 2
+
+
+def test_wave_4_2c_shortcuts_do_not_conflict_after_merge():
+    sequences = {
+        sequence
+        for spec in WINDOW_SHORTCUTS
+        for sequence in spec.sequences
+    }
+    assert {"Ctrl+Alt+B", "Ctrl+Alt+M", "Ctrl+Alt+E", "Ctrl+Alt+Shift+E"} <= sequences
+    assert find_shortcut_conflicts(WINDOW_SHORTCUTS) == []
+    assert find_shortcut_conflicts(ALL_SHORTCUTS) == []

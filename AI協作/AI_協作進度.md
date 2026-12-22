@@ -120,6 +120,14 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 11:05 — 併入 main 的 PR #29 並補上 Track E 資安與效能補強〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步／安全
+- `origin/main` 前進到 `c4bbd91`（PR #28 與 PR #29）。把該提交合進 `cursor/wave-4.2b-deep-reading-f588`。衝突在 `pyproject.toml` 與 `AI協作/AI_協作進度.md`；`CHANGELOG.md`、`app/i18n.py`、`app/menu_flow.py`、`app/window.py` 由 git 自動合併。mypy 清單同時保留 Wave 4.2C 與 Wave 4.2B 模組。選單同時保留仿生閱讀、縮圖導覽、Portal 與閱讀清單。`Ctrl+Alt+B`／`M`／`E`／`Shift+E` 與既有快捷鍵無衝突。本分支沒有自行改 `app/pdf_view.py` 與 `app/toc.py`。
+- Track E 補強：`app/portal_refs.py` 的參照路徑比照 `app/link_preview.py` 限制在目前資料夾／文件庫，讀取上限 `PORTAL_MAX_FILE_BYTES`，`resolved_portal_path` 在 `resolve()` 後再擋 UNC／裝置路徑。`app/unlinked_mentions.py` 的 `resolved_mention_path` 同樣在解析後重檢。`app/compare_view.py` 的 `_library_markdown_files` 以目錄簽章、2 秒 TTL 與 8000 檔上限快取，避免 `_portal_tick` 每 180 ms 重走文件庫。
+- **驗證**（Linux／Python 3.12.3）：`ruff check .` 通過。`mypy --platform win32` → 47 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_shortcuts.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_reading_session.py` → 217 passed。
+**→ 下一棒**：推送後等 CI。不要合併 PR #27。
+
 ### 2026-12-22 10:50 — 併入 main 的 PR #28 並保留 Wave 4.2B〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：同步

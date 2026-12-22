@@ -12,6 +12,8 @@ from urllib.parse import unquote, urlsplit
 
 from PySide6.QtCore import QSettings
 
+from .file_types import MARKDOWN_EXTENSIONS
+from .link_preview import allowed_preview_roots
 from .links import WIKILINK_RE, split_wikilink_target
 from .md_converter import mask_markdown_code
 from .settings_store import APP as SETTINGS_APP
@@ -21,6 +23,7 @@ from .web_security import is_network_path_link
 PORTAL_BINDINGS_KEY = "portal_bindings"
 PORTAL_MODE_KEY = "portal_mode"
 PORTAL_BINDINGS_LIMIT = 200
+PORTAL_MAX_FILE_BYTES = 2 * 1024 * 1024
 _MAX_PATH = 4096
 _MAX_ANCHOR = 160
 _MD_LINK_RE = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\n]+)\)")
@@ -70,6 +73,61 @@ def is_unsafe_portal_path(path: str | Path | None) -> bool:
     return is_network_path_link(text)
 
 
+def resolved_portal_path(path: str | Path | None) -> Path | None:
+    """Resolve *path* and reject UNC / device targets after symlink expansion."""
+    if path is None or is_unsafe_portal_path(path):
+        return None
+    try:
+        resolved = Path(path).expanduser().resolve(strict=False)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if is_unsafe_portal_path(resolved):
+        return None
+    return resolved
+
+
+def portal_allowed_roots(
+    current_path: str | Path | None,
+    library_roots=None,
+    library_files: list[Path] | None = None,
+) -> list[Path]:
+    """Current note folder plus vault roots, matching link-preview bounds."""
+    roots = allowed_preview_roots(current_path, library_roots)
+    if roots or not library_files:
+        return roots
+    extras: list[Path] = []
+    seen: set[str] = set()
+    for item in library_files:
+        resolved = resolved_portal_path(item)
+        if resolved is None:
+            continue
+        parent = resolved_portal_path(resolved.parent)
+        if parent is None:
+            continue
+        key = str(parent)
+        if key in seen:
+            continue
+        seen.add(key)
+        extras.append(parent)
+    return extras
+
+
+def path_is_within_roots(path: Path, roots: list[Path]) -> bool:
+    resolved = resolved_portal_path(path)
+    if resolved is None:
+        return False
+    for root in roots:
+        allowed = resolved_portal_path(root)
+        if allowed is None:
+            continue
+        try:
+            resolved.relative_to(allowed)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
 def parse_document_refs(
     text: str, *, around_line: int | None = None, window: int = 8
 ) -> list[DocumentRef]:
@@ -106,6 +164,7 @@ def resolve_document_ref(
     current_path: str,
     current_text: str,
     library_files: list[Path] | None = None,
+    library_roots=None,
 ) -> PortalTarget | None:
     """Resolve *ref* to a local file and heading/line. Unsafe paths are dropped."""
     if is_unsafe_portal_path(current_path):
@@ -123,9 +182,13 @@ def resolve_document_ref(
                 return None
             return PortalTarget(current_path, "", line, 0, "reference")
         page, heading = _split_href(destination)
-        return _resolve_page(page, heading, current_path, library_files, "reference")
+        return _resolve_page(
+            page, heading, current_path, library_files, "reference", library_roots
+        )
     if ref.kind in {"wiki", "markdown"}:
-        return _resolve_page(ref.page, ref.heading, current_path, library_files, ref.kind)
+        return _resolve_page(
+            ref.page, ref.heading, current_path, library_files, ref.kind, library_roots
+        )
     return None
 
 
@@ -149,6 +212,7 @@ def choose_portal_target(
     current_text: str,
     bindings: list[PortalBinding],
     library_files: list[Path] | None = None,
+    library_roots=None,
 ) -> PortalTarget | None:
     """Pick a compare-pane jump. Disabled portal mode never returns a target."""
     if not portal_enabled:
@@ -174,6 +238,7 @@ def choose_portal_target(
             current_path=current_path,
             current_text=current_text,
             library_files=library_files,
+            library_roots=library_roots,
         )
         if resolved is not None:
             return resolved
@@ -320,45 +385,67 @@ def _resolve_page(
     current_path: str,
     library_files: list[Path] | None,
     reason: str,
+    library_roots=None,
 ) -> PortalTarget | None:
     raw = (page or "").strip()
+    roots = portal_allowed_roots(current_path, library_roots, library_files)
     if not raw or raw.startswith("#"):
-        target_path = current_path
+        resolved_current = resolved_portal_path(current_path)
+        if resolved_current is None or not path_is_within_roots(resolved_current, roots):
+            return None
+        target_path = str(resolved_current)
         heading = heading or raw.lstrip("#")
     else:
-        if is_unsafe_portal_path(raw):
+        if is_unsafe_portal_path(raw) or ".." in raw.replace("\\", "/").split("/"):
             return None
-        resolved = _resolve_library_path(raw, current_path, library_files)
-        if resolved is None or is_unsafe_portal_path(resolved):
+        resolved = _resolve_library_path(
+            raw, current_path, library_files, roots
+        )
+        if resolved is None:
             return None
         target_path = str(resolved)
     line = 0
     if heading:
-        found = heading_line(_read_if_needed(target_path, None), heading)
+        found = heading_line(_read_if_needed(target_path, None, roots), heading)
         line = found or 0
     return PortalTarget(target_path, heading, line, 0, reason)
 
 
 def _resolve_library_path(
-    raw: str, current_path: str, library_files: list[Path] | None
+    raw: str,
+    current_path: str,
+    library_files: list[Path] | None,
+    roots: list[Path],
 ) -> Path | None:
     candidate = Path(raw)
     if not candidate.is_absolute():
         candidate = Path(current_path).parent / raw
-    if is_unsafe_portal_path(candidate):
+    accepted = _accept_portal_file(candidate, roots)
+    if accepted is not None:
+        return accepted
+    stem = Path(raw).stem.casefold()
+    wanted_name = Path(raw).name.casefold()
+    for path in library_files or ():
+        accepted = _accept_portal_file(path, roots)
+        if accepted is None:
+            continue
+        if accepted.stem.casefold() == stem or accepted.name.casefold() == wanted_name:
+            return accepted
+    return None
+
+
+def _accept_portal_file(path: str | Path, roots: list[Path]) -> Path | None:
+    resolved = resolved_portal_path(path)
+    if resolved is None or not path_is_within_roots(resolved, roots):
+        return None
+    if resolved.suffix.lower() not in MARKDOWN_EXTENSIONS:
         return None
     try:
-        if candidate.is_file():
-            return candidate
+        if not resolved.is_file():
+            return None
     except OSError:
         return None
-    stem = Path(raw).stem.casefold()
-    for path in library_files or ():
-        if is_unsafe_portal_path(path):
-            continue
-        if path.stem.casefold() == stem or path.name.casefold() == Path(raw).name.casefold():
-            return path
-    return None
+    return resolved
 
 
 def _split_href(href: str) -> tuple[str, str]:
@@ -392,13 +479,20 @@ def _reference_destination(text: str, ident: str) -> str | None:
     return None
 
 
-def _read_if_needed(path: str, text: str | None) -> str:
+def _read_if_needed(path: str, text: str | None, roots: list[Path] | None = None) -> str:
     if isinstance(text, str):
         return text
-    if is_unsafe_portal_path(path):
+    resolved = resolved_portal_path(path)
+    if resolved is None:
+        return ""
+    if roots is not None and not path_is_within_roots(resolved, roots):
         return ""
     try:
-        return Path(path).read_text(encoding="utf-8")
+        if not resolved.is_file():
+            return ""
+        if resolved.stat().st_size > PORTAL_MAX_FILE_BYTES:
+            return ""
+        return resolved.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         return ""
 

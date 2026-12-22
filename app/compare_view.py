@@ -9,6 +9,7 @@ the pane and are released when it closes.
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer, QUrl
@@ -47,6 +48,8 @@ UNSAVED_BADGE = "未儲存內容"
 DEBOUNCE_MS = 300
 SYNC_SCROLL_INTERVAL_MS = 120
 PORTAL_INTERVAL_MS = 180
+LIBRARY_FILE_LIMIT = 8000
+LIBRARY_CACHE_TTL_S = 2.0
 _SELECT_FILE_LABEL = "選擇檔案…"
 _EMPTY_TITLE = "尚未選擇對照文件"
 
@@ -177,6 +180,7 @@ class ComparePane(QWidget):
         self._portal_mode = False
         self._portal_store = PortalStore(_window_settings(window))
         self._last_portal_target: PortalTarget | None = None
+        self._library_file_cache: dict[str, object] = {}
         self._watched_document: QTextDocument | None = None
         self._renderer = None
         self._pdf_view = None
@@ -630,7 +634,10 @@ class ComparePane(QWidget):
             current_line=line,
             current_text=text,
             bindings=self._portal_store.for_source(source),
-            library_files=_library_markdown_files(self._window),
+            library_files=_library_markdown_files(
+                self._window, cache=self._library_file_cache
+            ),
+            library_roots=_library_roots(self._window),
         )
         if target is None:
             return
@@ -1016,43 +1023,105 @@ def _primary_markdown_text(window, path: str) -> str:
     return loaded[0] if loaded else ""
 
 
-def _library_markdown_files(window) -> list[Path]:
-    roots = []
+def _library_roots(window) -> list[Path]:
     provider = getattr(window, "_link_roots", None)
-    if callable(provider):
+    if not callable(provider):
+        return []
+    try:
+        return list(provider() or [])
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return []
+
+
+def _resolved_library_path(path: str | Path) -> Path | None:
+    if is_unsafe_portal_path(path):
+        return None
+    try:
+        resolved = Path(path).expanduser().resolve(strict=False)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if is_unsafe_portal_path(resolved):
+        return None
+    return resolved
+
+
+def _library_cache_signature(roots: list[Path]) -> tuple[tuple[str, float], ...]:
+    signature: list[tuple[str, float]] = []
+    for root in roots:
+        resolved = _resolved_library_path(root)
+        if resolved is None:
+            continue
         try:
-            roots = list(provider() or [])
-        except (OSError, RuntimeError, TypeError, ValueError):
-            roots = []
+            mtime = resolved.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        signature.append((os.path.normcase(str(resolved)), mtime))
+    return tuple(signature)
+
+
+def _library_markdown_files(
+    window,
+    *,
+    cache: dict[str, object] | None = None,
+    now: float | None = None,
+    limit: int = LIBRARY_FILE_LIMIT,
+) -> list[Path]:
+    roots = _library_roots(window)
+    stamp = time.monotonic() if now is None else now
+    signature = _library_cache_signature(roots)
+    if cache is not None:
+        cached_files = cache.get("files")
+        cached_at = cache.get("at")
+        if (
+            cache.get("signature") == signature
+            and isinstance(cached_files, list)
+            and isinstance(cached_at, (int, float))
+            and stamp - float(cached_at) <= LIBRARY_CACHE_TTL_S
+        ):
+            return list(cached_files)
     files: list[Path] = []
     seen: set[str] = set()
+    capped = max(1, int(limit))
     for root in roots:
-        if is_unsafe_portal_path(root):
+        folder = _resolved_library_path(root)
+        if folder is None:
             continue
-        folder = Path(root)
         try:
             if not folder.is_dir():
                 continue
         except OSError:
             continue
         for dirpath, dirnames, filenames in os.walk(folder):
-            if is_unsafe_portal_path(dirpath):
+            resolved_dir = _resolved_library_path(dirpath)
+            if resolved_dir is None:
                 dirnames[:] = []
                 continue
             dirnames[:] = [
-                name for name in dirnames if not is_unsafe_portal_path(Path(dirpath) / name)
+                name
+                for name in dirnames
+                if _resolved_library_path(Path(dirpath) / name) is not None
             ]
             for filename in filenames:
                 if not filename.lower().endswith((".md", ".markdown")):
                     continue
-                path = Path(dirpath) / filename
-                if is_unsafe_portal_path(path):
+                path = _resolved_library_path(Path(dirpath) / filename)
+                if path is None:
                     continue
                 key = os.path.normcase(str(path))
                 if key in seen:
                     continue
                 seen.add(key)
                 files.append(path)
+                if len(files) >= capped:
+                    if cache is not None:
+                        cache["files"] = list(files)
+                        cache["signature"] = signature
+                        cache["at"] = stamp
+                    return files
+    if cache is not None:
+        cache["files"] = list(files)
+        cache["signature"] = signature
+        cache["at"] = stamp
     return files
 
 
