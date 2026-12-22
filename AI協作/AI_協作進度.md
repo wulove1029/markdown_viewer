@@ -120,6 +120,12 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 03:20 — 併入 main 的 Wave 4.2A〔已合併〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `main` 前進到 `abd3583`（Wave 4.2A PDF 閱讀升級 #28）。衝突在 `CHANGELOG.md` 與 `AI協作/AI_協作進度.md`。兩側條目都保留。`app/shortcuts.py` 與 `pyproject.toml` 由 git 自動合併：本分支的 `Ctrl+Alt+B`／`M`／`E`／`Shift+E` 與 PDF 的 `Alt+R`／`N`／`D`／`M`／`B`／`J`、`Ctrl+Alt+Left`／`Right` 不重疊。未改 `app/pdf_view.py`。
+**→ 下一棒**：重跑快捷鍵與相關測試後推送。不要合併。
+
 ### 2026-12-22 03:10 — Phase 4 Wave 4.2C 閱讀互動與外觀〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
@@ -129,6 +135,24 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 - 字距與紙張：`app/reading_style.py` 新增 `reading_letter_spacing` 與護眼綠／柔和灰／低對比暗黑；設定頁在 `app/settings_dialog.py`。
 - 快捷鍵：`Ctrl+Alt+B` 仿生閱讀、`Ctrl+Alt+M` 縮圖、`Ctrl+Alt+E` 展開全部、`Ctrl+Alt+Shift+E` 摺疊全部。`find_shortcut_conflicts` 對 `WINDOW_SHORTCUTS` 與 `ALL_SHORTCUTS` 都是空的。
 - **驗證**（Linux／Python 3.13.18，offscreen）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`scripts/check_i18n.py` catalogs OK。相關套件 516 passed、21 skipped。`RUN_WEBENGINE_TESTS=1` 下捲動還原與 renderer switching → 19 passed。
+**→ 下一棒**：無，待 CI 與使用者審閱；不要合併。
+
+### 2026-12-22 02:35 — 併入 main 的閱讀導覽與閱讀紀錄〔已合併〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- `main` 前進到 `8cb4b53`（閱讀導覽 #23，以及閱讀位置／歷史／書籤 #26）。衝突在 `CHANGELOG.md`、`pyproject.toml`、`AI協作/AI_協作進度.md`。兩側條目都保留。
+- `app/pdf_view.py` 與 `app/shortcuts.py` 由 git 自動合併：PDF 右鍵選單保留查字典／維基百科／外部搜尋，閱讀選項子選單仍在；閱讀歷史的 `Alt+Left`／`Alt+Right` 與 PDF 旋轉的 `Ctrl+Alt+Left`／`Ctrl+Alt+Right` 不重疊。
+- **驗證**（Linux／Python 3.12.3；`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` → 41 source files, no issues。`pytest` 涵蓋 PDF、預覽閱讀、安全性、快捷鍵、劃詞查詢、標題跳轉、閱讀紀錄與大綱相關套件 → 639 passed, 37 skipped。
+**→ 下一棒**：推送後等 CI。不要合併。
+
+### 2026-12-22 02:40 — Wave 4.2A PDF 閱讀升級與 SVG use 限制〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。分支自 `main` 的 `99eb5f6`。
+- PDF 閱讀狀態集中在 `app/pdf_view.py`，幾何、夜間色彩、閱讀尺、偏好、縮圖、智慧跳轉與預覽卡片分別在 `app/pdf_page_transform.py`、`app/pdf_night.py`、`app/pdf_ruler.py`、`app/pdf_reading_prefs.py`、`app/pdf_thumbnails.py`、`app/pdf_smart_jump.py`、`app/pdf_jump_preview.py`。未改 `app/window.py`。
+- 夜間模式在繪製路徑做反相或暖色，保留圖片色彩時於背景重算可見頁；閱讀尺以 `Alt+R` 與按鈕切換。縮圖側欄只渲染可見列。雙頁、90° 旋轉與裁白邊共用座標轉換，搜尋與選取仍對回頁面點座標。智慧跳轉以 `load_pymupdf()` 在載入後的下一輪事件掃描 Figure／Table／文獻／章節，缺少 PyMuPDF 時回空結果；單頁詞框也在背景執行緒讀取。
+- `assets/reading_logic.js` 的 SVG `<use>` 只保留 `#` 片段參照。
+- **驗證**（Linux／Python 3.12.3；專案與 CI 目標為 3.13；`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`pytest` 涵蓋 `tests/test_pdf_*.py`、`tests/test_pymupdf_loader.py`、`tests/test_preview_reading.py`、`tests/test_security_untrusted_markdown.py`、`tests/test_renderer_page_rotation.py`、`tests/test_accessibility.py`、`tests/test_shortcuts.py` → 591 passed, 37 skipped。完整 `tests/`（略過會在 WebEngine 收尾 segfault 的 `tests/test_agent_watchdog_qt.py`，該 segfault 在未改的 `main` 上同樣發生）→ 3793 passed, 201 skipped, 67 failed；失敗名單與同一環境的 `main` 完全相同。
 **→ 下一棒**：無，待 CI 與使用者審閱；不要合併。
 
 ### 2026-12-22 02:20 — 併入 main 並把閱讀段落聚焦改綁 Ctrl+Alt+G〔已實作＋已驗證〕
