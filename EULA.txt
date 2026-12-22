@@ -1,0 +1,129 @@
+﻿END-USER LICENSE AGREEMENT / 使用者授權合約
+================================================================
+Template placeholders — replace before commercial release:
+  [BRAND_COMPANY_NAME]   Licensor / brand or company legal name
+  [PRODUCT_NAME]         Product name shown to customers
+  [SUPPORT_CONTACT]      Support email, URL, or other contact
+  [PRODUCT_VERSION]      Product version covered by this agreement
+
+範本佔位欄位 — 正式商業發行前請替換：
+  [BRAND_COMPANY_NAME]   授權人／品牌或公司法定名稱
+  [PRODUCT_NAME]         對客戶顯示的產品名稱
+  [SUPPORT_CONTACT]      支援電子郵件、網址或其他聯絡方式
+  [PRODUCT_VERSION]      本合約所涵蓋的產品版本
+================================================================
+
+IMPORTANT — READ CAREFULLY. By installing or using [PRODUCT_NAME], you agree
+to this Agreement. If you do not agree, do not install or use the software.
+
+重要聲明 — 請仔細閱讀。安裝或使用 [PRODUCT_NAME] 即表示您同意本合約。
+若不同意，請勿安裝或使用本軟體。
+
+1. Parties / 當事人
+This End-User License Agreement ("Agreement") is between [BRAND_COMPANY_NAME]
+("Licensor") and you, the individual or legal entity that installs or uses
+[PRODUCT_NAME] ("Licensee").
+
+本使用者授權合約（下稱「本合約」）由 [BRAND_COMPANY_NAME]（下稱「授權人」）
+與安裝或使用 [PRODUCT_NAME] 的個人或法人（下稱「被授權人」）訂立。
+
+2. License grant / 授權範圍
+Subject to this Agreement and payment of the applicable one-time license fee,
+Licensor grants Licensee a non-exclusive, non-transferable, perpetual license
+to install and use one copy of [PRODUCT_NAME] version [PRODUCT_VERSION]
+(including updates Licensor elects to provide for that major version) on
+devices owned or controlled by Licensee, for Licensee's own internal or
+personal use.
+
+在遵守本合約並支付適用的一次性授權費用後，授權人授予被授權人非專屬、
+不可轉讓、永久的授權，得於被授權人擁有或控制的裝置上安裝並使用一份
+[PRODUCT_NAME] [PRODUCT_VERSION]（含授權人就該主版本選擇提供的更新），
+僅供被授權人內部或個人使用。
+
+3. Restrictions / 限制
+Licensee shall not: (a) copy the software except for backup; (b) rent, lease,
+lend, sell, sublicense, or distribute the software; (c) reverse engineer,
+decompile, or disassemble the software except to the extent applicable law
+prohibits this restriction, and then only to achieve interoperability;
+(d) remove proprietary notices; or (e) use the software to provide a hosted
+service to third parties without a separate written agreement.
+
+被授權人不得：(a) 除備份外重製本軟體；(b) 出租、出借、出售、再授權或散布
+本軟體；(c) 還原工程、反編譯或反組譯本軟體，但適用法律禁止此限制者除外，
+且僅得以實現互通性為目的；(d) 移除權利標示；或 (e) 未經另訂書面合約，
+以本軟體向第三人提供託管服務。
+
+4. Ownership / 權利歸屬
+The software is licensed, not sold. Licensor and its suppliers retain all
+right, title, and interest in [PRODUCT_NAME], including copyrights and
+trademarks. No rights are granted except as expressly stated.
+
+本軟體係授權使用，並非出售。授權人及其供應商保留 [PRODUCT_NAME] 的一切
+權利、所有權與利益，包括著作權與商標。除本合約明示授與者外，未授與任何權利。
+
+5. Third-party components / 第三方元件
+[PRODUCT_NAME] includes third-party software and fonts. Those components
+remain under their own licenses, including LGPL-3.0 for Qt / PySide6
+(dynamically linked), MIT for Vditor, Mermaid, and KaTeX, and SIL Open Font
+License 1.1 for KaTeX fonts. See THIRD_PARTY_LICENSES.txt installed with
+the software. This Agreement does not limit rights granted by those licenses.
+
+[PRODUCT_NAME] 包含第三方軟體與字型。該等元件仍適用其自身授權，包括
+Qt / PySide6 的 LGPL-3.0（動態連結）、Vditor、Mermaid 與 KaTeX 的 MIT，
+以及 KaTeX 字型的 SIL Open Font License 1.1。詳見隨軟體安裝的
+THIRD_PARTY_LICENSES.txt。本合約不限制該等授權所授與的權利。
+
+6. Updates / 更新
+Licensor may provide updates at its discretion. Updates are part of the
+software and governed by this Agreement unless accompanied by a new agreement.
+
+授權人得自行決定提供更新。除另附新合約外，更新屬於本軟體的一部分，並受
+本合約拘束。
+
+7. Support / 支援
+Support, if offered, is provided through [SUPPORT_CONTACT] under Licensor's
+then-current support policy. This Agreement does not itself create a support
+obligation.
+
+如有提供支援，將依授權人當時的支援政策，透過 [SUPPORT_CONTACT] 提供。
+本合約本身不構成支援義務。
+
+8. Disclaimer / 免責聲明
+THE SOFTWARE IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND, TO THE MAXIMUM
+EXTENT PERMITTED BY LAW. LICENSOR DISCLAIMS IMPLIED WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT.
+
+在法律允許的最大範圍內，本軟體係按「現況」提供，不附任何形式的保證。
+授權人排除有關適售性、特定用途適用性及未侵權的默示保證。
+
+9. Limitation of liability / 責任限制
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, LICENSOR SHALL NOT BE LIABLE FOR
+INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR FOR
+LOST PROFITS OR DATA. LICENSOR'S TOTAL LIABILITY UNDER THIS AGREEMENT SHALL
+NOT EXCEED THE LICENSE FEE PAID FOR THE SOFTWARE.
+
+在法律允許的最大範圍內，授權人不就間接、附帶、特殊、衍生或懲罰性損害，
+或利潤、資料損失負責。授權人依本合約所負責任總額，以就本軟體所支付的
+授權費用為上限。
+
+10. Termination / 終止
+This license ends automatically if Licensee breaches this Agreement. Upon
+termination, Licensee must stop using and uninstall the software. Sections
+4, 5, 8, 9, and 11 survive termination.
+
+若被授權人違反本合約，本授權自動終止。終止後，被授權人應停止使用並解除
+安裝本軟體。第 4、5、8、9 及 11 條於終止後仍有效。
+
+11. General / 一般條款
+This Agreement is the entire agreement on its subject and supersedes prior
+discussions. If a provision is unenforceable, the remainder stays in effect.
+Failure to enforce a provision is not a waiver. Licensee may not assign this
+Agreement without Licensor's written consent.
+
+本合約構成相關事項的完整合意，並取代先前討論。若任一條款無法執行，其餘
+條款仍有效。未執行某一條款不構成棄權。未經授權人書面同意，被授權人不得
+轉讓本合約。
+
+Contact / 聯絡方式: [SUPPORT_CONTACT]
+Licensor / 授權人: [BRAND_COMPANY_NAME]
+Product / 產品: [PRODUCT_NAME] [PRODUCT_VERSION]

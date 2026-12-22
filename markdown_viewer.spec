@@ -18,6 +18,8 @@ a = Analysis(
     datas=[
         ('assets', 'assets'),   # 帶入 CSS 檔案
         ('ICON/icon.ico', 'ICON'),
+        ('EULA.txt', '.'),
+        ('THIRD_PARTY_LICENSES.txt', '.'),
     ] + collect_data_files('pptx') + collect_data_files('docx'),
     hiddenimports=[
         'app.render_service',
