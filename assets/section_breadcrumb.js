@@ -12,6 +12,7 @@
   bar.id = "md-section-breadcrumb";
   bar.setAttribute("aria-label", "目前章節");
   bar.hidden = true;
+  bar.style.position = "fixed";
   if (document.body.firstChild) {
     document.body.insertBefore(bar, document.body.firstChild);
   } else {

@@ -120,6 +120,14 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 01:35 — 章節麵包屑改為固定定位，避免捲動還原位移〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- CI `webengine (renderer)` 兩案失敗：`tests/test_renderer_switching.py:235` 還原 `scrollY` 900 變成 935；`tests/test_release_validation.py:104` 由 500 變成 535。差 35px，是麵包屑列展開後佔住文件流，捲動錨定把 `scrollY` 往下推。
+- `assets/section_breadcrumb.css` 改為 `position: fixed`（`left`/`right: 0`、`margin: 0`）。`assets/section_breadcrumb.js` 建立列時就設 `position: fixed`。列印仍隱藏。`tests/test_reading_chrome.py` 鎖定注入腳本含 `position: fixed`、不含 `position: sticky`。
+- **驗證**：`QT_QPA_PLATFORM=offscreen RUN_WEBENGINE_TESTS=1 pytest tests/test_renderer_switching.py::test_real_warm_switch_never_loads_placeholder_or_reparses_and_restores_scroll tests/test_release_validation.py::test_long_image_keyboard_scroll_and_escape_return_to_same_reading_position` → 2 passed。
+**→ 下一棒**：等 CI 的 renderer WebEngine 工作重跑。
+
 ### 2026-12-22 01:40 — Phase 4 Wave 4.1C 介面、快捷導覽與專注閱讀〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作

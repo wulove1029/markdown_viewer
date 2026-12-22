@@ -51,6 +51,8 @@ def test_boot_script_is_print_safe_theme_aware_and_offline():
     assert "theme-light" in script
     assert script.count("@media print") >= 2
     assert "display: none !important" in script
+    assert "position: fixed" in script
+    assert "position: sticky" not in script
     assert "opacity: 1 !important" in script
     assert _FORBIDDEN.search(script) is None
     assert "scrollIntoView" in script

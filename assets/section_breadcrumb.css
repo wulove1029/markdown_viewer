@@ -1,13 +1,17 @@
-/* Sticky chapter path for the preview. Injected at runtime, not part of exports. */
+/* Chapter path pinned to the viewport. Fixed, not in-flow sticky: inserting
+   the bar must not change scrollHeight or scroll anchoring, or restored
+   reading positions shift by the bar's height. */
 #md-section-breadcrumb {
-  position: sticky;
+  position: fixed;
   top: 0;
+  left: 0;
+  right: 0;
   z-index: 20;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   align-items: center;
-  margin: 0 0 12px 0;
+  margin: 0;
   padding: 8px 16px;
   background: rgba(255, 255, 255, 0.94);
   color: #273343;
