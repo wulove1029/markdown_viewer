@@ -114,6 +114,22 @@ def test_inline_edit_handler_exception_answers_instead_of_hanging_the_page(qapp)
     assert "disk on fire" in reply["error"]
 
 
+def test_request_link_preview_exception_hides_path_and_message(qapp):
+    def boom(_href):
+        raise OSError(r"C:\Users\secret\vault\note.md: permission denied")
+
+    bridge = AnnotationBridge()
+    bridge.set_link_preview_handler(boom)
+
+    raw = bridge.requestLinkPreview("note.md")
+    reply = json.loads(raw)
+    assert reply == {"ok": False, "error": "preview_unavailable"}
+    assert "C:\\Users" not in raw
+    assert "secret" not in raw
+    assert "permission denied" not in raw
+    assert "note.md" not in raw
+
+
 import os
 import tempfile
 import time

@@ -1,0 +1,22 @@
+.md-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.25em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  vertical-align: baseline;
+}
+.md-section-toggle::before { content: "▾"; }
+.md-section-toggle[aria-expanded="false"]::before { content: "▸"; }
+.md-section-collapsed-hidden { display: none !important; }
+@media print {
+  .md-section-toggle { display: none !important; }
+  .md-section-collapsed-hidden { display: revert !important; }
+}

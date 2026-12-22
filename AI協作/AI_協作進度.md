@@ -145,6 +145,32 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 - **驗證**（Linux／Python 3.12.3；CI 目標 3.13，`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_reading_session.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_i18n.py` → 234 passed。完整套件在這台 Linux 上另有 Watchdog／IPC／CLI 等既有失敗，與本次改動無關。
 **→ 下一棒**：無，待 Windows CI 與使用者審閱。不要合併。
 
+### 2026-12-22 02:50 — 併入 main 並修正預覽例外洩漏〔已合併＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步／安全
+- 把 `origin/main` 的 `abd3583`（Wave 4.2A #28）併入 `cursor/phase4-wave-42c-reading-interactions-02d8`。衝突只在 `CHANGELOG.md` 與 `AI協作/AI_協作進度.md`，兩側條目都保留。Wave 4.2C 六項功能與 4.2A PDF 變更並存。
+- `app/annotation_bridge.py` 的 `requestLinkPreview` 在未預期例外時改回固定錯誤碼 `preview_unavailable`，不再把 `str(exc)` 送到預覽頁。`tests/test_link_preview.py` 與 `tests/test_annotation_bridge.py` 驗證本機路徑與例外原文不會出現在回覆裡。
+- `find_shortcut_conflicts` 對 `WINDOW_SHORTCUTS` 與 `ALL_SHORTCUTS` 都是空的。
+- **驗證**（Linux／Python 3.13.18，offscreen）：`ruff check .` 通過。`mypy --platform win32` → 44 source files, no issues。`scripts/check_i18n.py` catalogs OK。相關套件 197 passed。`RUN_WEBENGINE_TESTS=1` 下捲動還原、閱讀樣式、註解橋接與預覽閱讀 → 51 passed。
+**→ 下一棒**：推送更新 PR #29。不要合併。
+
+### 2026-12-22 03:20 — 併入 main 的 Wave 4.2A〔已合併〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `main` 前進到 `abd3583`（Wave 4.2A PDF 閱讀升級 #28）。衝突在 `CHANGELOG.md` 與 `AI協作/AI_協作進度.md`。兩側條目都保留。`app/shortcuts.py` 與 `pyproject.toml` 由 git 自動合併：本分支的 `Ctrl+Alt+B`／`M`／`E`／`Shift+E` 與 PDF 的 `Alt+R`／`N`／`D`／`M`／`B`／`J`、`Ctrl+Alt+Left`／`Right` 不重疊。未改 `app/pdf_view.py`。
+**→ 下一棒**：重跑快捷鍵與相關測試後推送。不要合併。
+
+### 2026-12-22 03:10 — Phase 4 Wave 4.2C 閱讀互動與外觀〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，由本 session 直接改工作樹。未改 `app/pdf_view.py`、`app/backlinks_panel.py`、`app/compare_view.py`。`app/window.py` 只加薄轉呼叫與 hover 預覽 handler 註冊。
+- 連結懸停：`app/link_preview.py` 驗證路徑、讀取上限與 HTML 消毒；頁面卡片在 `assets/link_preview.js`，預設 `Ctrl`＋懸停。橋接槽是 `app/annotation_bridge.py` 的 `requestLinkPreview`。
+- 表格／章節／仿生／縮圖：演算法在 `app/reading_enhance.py` 與 `assets/reading_enhance_logic.js`，預覽腳本由 `app/renderer.py` 在註解注入之後載入。縮圖與預覽卡使用 `position: fixed`。跳到摺疊章節內的標題時，`renderer.scroll_to` 會先呼叫 `__mdRevealHeading`。
+- 字距與紙張：`app/reading_style.py` 新增 `reading_letter_spacing` 與護眼綠／柔和灰／低對比暗黑；設定頁在 `app/settings_dialog.py`。
+- 快捷鍵：`Ctrl+Alt+B` 仿生閱讀、`Ctrl+Alt+M` 縮圖、`Ctrl+Alt+E` 展開全部、`Ctrl+Alt+Shift+E` 摺疊全部。`find_shortcut_conflicts` 對 `WINDOW_SHORTCUTS` 與 `ALL_SHORTCUTS` 都是空的。
+- **驗證**（Linux／Python 3.13.18，offscreen）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`scripts/check_i18n.py` catalogs OK。相關套件 516 passed、21 skipped。`RUN_WEBENGINE_TESTS=1` 下捲動還原與 renderer switching → 19 passed。
+**→ 下一棒**：無，待 CI 與使用者審閱；不要合併。
+
 ### 2026-12-22 02:35 — 併入 main 的閱讀導覽與閱讀紀錄〔已合併〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
