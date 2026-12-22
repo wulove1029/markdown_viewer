@@ -2,25 +2,14 @@
 
 from PyInstaller.utils.hooks import collect_data_files
 from tools.package_policy import (
-    agent_bundle_datas,
-    agent_bundle_source,
     filter_webengine_locales,
     missing_texttospeech_binaries,
-    stdlib_imports,
     texttospeech_plugin_files,
 )
 
 block_cipher = None
 
 EXCLUDES = ['tkinter', 'unittest']
-
-# Optional bundled Agent Watchdog (agent_watchdog/aiwatch.py). It is shipped as
-# data and run by this executable (--agent-watchdog), so PyInstaller cannot see
-# what it imports: its standard-library imports become hidden imports. Without
-# the directory both lists are empty and the build is unchanged.
-_agent_source = agent_bundle_source(SPECPATH)
-_agent_datas = agent_bundle_datas(_agent_source)
-_agent_hiddenimports = stdlib_imports(_agent_source, excludes=EXCLUDES)
 
 a = Analysis(
     ['main.py'],
@@ -29,7 +18,7 @@ a = Analysis(
     datas=[
         ('assets', 'assets'),   # 帶入 CSS 檔案
         ('ICON/icon.ico', 'ICON'),
-    ] + collect_data_files('pptx') + collect_data_files('docx') + _agent_datas,
+    ] + collect_data_files('pptx') + collect_data_files('docx'),
     hiddenimports=[
         'app.render_service',
         'app.render_worker',
@@ -54,7 +43,7 @@ a = Analysis(
         'PySide6.QtTextToSpeech',
         'PySide6.QtSvg',
         'shiboken6',
-    ] + _agent_hiddenimports,
+    ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

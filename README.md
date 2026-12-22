@@ -316,4 +316,4 @@ git push
 git push origin v1.2.1
 ```
 
-The GitHub Actions release workflow checks that the tag matches the committed version, builds the Windows installer, uploads `SHA256SUMS.txt`, and opens a draft GitHub Release. Stable tags stay `prerelease: false`; `vX.Y.Z-rc.N` drafts stay `prerelease: true`. Publish the draft manually after verification. Installed users can then use `Help > Check for Updates`. Packaged Watchdog scenarios can be exercised with `tools/verify_packaged_watchdog.ps1`.
+The GitHub Actions release workflow checks that the tag matches the committed version, builds the Windows installer, uploads `SHA256SUMS.txt`, and opens a draft GitHub Release. Stable tags stay `prerelease: false`; `vX.Y.Z-rc.N` drafts stay `prerelease: true`. Publish the draft manually after verification. Installed users can then use `Help > Check for Updates`.

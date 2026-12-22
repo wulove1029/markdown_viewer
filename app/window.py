@@ -11,7 +11,6 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-import shiboken6
 from PySide6.QtCore import (
     QCoreApplication,
     QEvent,
@@ -1223,11 +1222,6 @@ QLabel#editorModeBadge {{
 """
         )
         self._tab_strip.apply_theme(self._theme)
-        for agent_widget in (getattr(self, "_agent_badge", None),
-                             getattr(self, "_agent_toolbar_btn", None),
-                             getattr(self, "_agents_dock", None)):
-            if agent_widget is not None:
-                agent_widget.apply_theme(self._theme)
         apply_app_theme(QApplication.instance(), self._theme)
         apply_combo_popup_theme(self._reading_mode_combo, self._theme)
         controls = getattr(self, "_workspace_controls", None)
@@ -3698,7 +3692,6 @@ QSplitter::handle:hover {{
 
     def _open_file(self, filepath: str):
         path = Path(filepath)
-        self._leave_agents_only()
         pending = getattr(self, "_pending_source_target", None)
         if pending and pending[0] != str(path):
             self._pending_source_target = None
@@ -5439,7 +5432,6 @@ QSplitter::handle:hover {{
         if getattr(self, "_update_close_deferred", False):
             self._cancel_deferred_update_close()
         if not self.isVisible():
-            self._agent_watch_resume()
             # closeEvent already ran the session-close bookkeeping.
             self._session_closing = False
             self.show()
@@ -6412,208 +6404,6 @@ QSplitter::handle:hover {{
     def _restore_geometry(self):
         session_state.restore_geometry(self)
 
-    # --- AI Agent watch (Watchdog) ------------------------------------------
-
-    def _build_agent_watch_menu(self, menu, act) -> None:
-        self._agent_watcher = None
-        self._agents_dock = None
-        self._agent_badge = None
-        return menu_flow.build_agent_watch_menu(self, menu, act)
-
-    def start_agent_watchdog(self) -> None:
-        """Primary instance only (called by main.py after the IPC server is up)."""
-        if self._agent_watcher is not None:
-            return
-        from .agent_watchdog import AgentWatcher
-        from .agents_panel import AgentBadge
-
-        watcher = AgentWatcher(self)
-        self._agent_watcher = watcher
-        from .agents_panel import AgentToolbarButton
-
-        badge = AgentBadge(self, self._theme)
-        badge.clicked_callback = self._toggle_agents_panel
-        self.statusBar().addPermanentWidget(badge)
-        self._agent_badge = badge
-        ai_btn = AgentToolbarButton(self._theme, self._toolbar)
-        ai_btn.clicked.connect(self._toggle_agents_panel)
-        tb_layout = self._toolbar.layout()
-        tb_layout.insertWidget(tb_layout.indexOf(self._toolbar_utilities), ai_btn)
-        self._agent_toolbar_btn = ai_btn
-
-        def refresh_agent_widgets() -> None:
-            badge.refresh(watcher)
-            ai_btn.refresh(watcher)
-
-        watcher.changed.connect(refresh_agent_widgets)
-        watcher.toast_clicked.connect(self._on_agent_toast_clicked)
-        watcher.start()
-        refresh_agent_widgets()
-        if self._agents_dock is not None:
-            self._agents_dock.set_watcher(watcher)
-
-    def _ensure_agents_dock(self):
-        if self._agents_dock is None:
-            from PySide6.QtWidgets import QApplication
-
-            from .agents_panel import AgentsDock
-
-            dock = AgentsDock(self, self._theme)
-            dock.set_watcher(self._agent_watcher)
-            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
-            dock.visibilityChanged.connect(self._agents_panel_action.setChecked)
-            dock.visibilityChanged.connect(self._on_agents_dock_visibility)
-            dock.topLevelChanged.connect(self._on_agents_dock_floating)
-            # Floating the dock emits visibilityChanged(False) before
-            # topLevelChanged(True); judge a "hidden" dock only after the
-            # event loop has settled so a float is not mistaken for a close.
-            self._agents_hidden_timer = QTimer(self)
-            self._agents_hidden_timer.setSingleShot(True)
-            self._agents_hidden_timer.setInterval(0)
-            self._agents_hidden_timer.timeout.connect(self._settle_agents_only)
-            QApplication.instance().aboutToQuit.connect(dock.shutdown)
-            self._agents_dock = dock
-        return self._agents_dock
-
-    def _toggle_agents_panel(self, *_args) -> None:
-        dock = self._ensure_agents_dock()
-        dock.setVisible(not dock.isVisible())
-
-    # --- agents-only view: the AI Agents dock fills the window ---------------
-
-    def _agents_only_widgets(self) -> list:
-        from PySide6.QtWidgets import QDockWidget, QToolBar
-
-        widgets = [self.centralWidget(), self.statusBar()]
-        widgets += [
-            d for d in self.findChildren(QDockWidget) if d is not self._agents_dock
-        ]
-        widgets += self.findChildren(QToolBar)
-        return [w for w in widgets if w is not None]
-
-    def _toggle_agents_only(self, *_args) -> None:
-        if getattr(self, "_agents_only_state", None) is not None:
-            self._leave_agents_only()
-        else:
-            self._enter_agents_only()
-
-    def _enter_agents_only(self) -> None:
-        if getattr(self, "_agents_only_state", None) is not None:
-            return
-        if self._workspace_controls.focused:
-            self._workspace_controls.toggle_focus()
-        dock = self._ensure_agents_dock()
-        self._reading_tools.dock.setObjectName("readingToolsDock")
-        widgets = self._agents_only_widgets()
-        self._agents_only_state = {
-            "layout": self.saveState(),
-            "visible": [(w, not w.isHidden()) for w in widgets],
-            "dock_hidden": dock.isHidden(),
-            "dock_floating": dock.isFloating(),
-        }
-        self._agents_only_busy = True
-        try:
-            if dock.isFloating():
-                dock.setFloating(False)
-            dock.show()
-            for widget in widgets:
-                widget.hide()
-        finally:
-            self._agents_only_busy = False
-        self._agents_only_action.setChecked(True)
-
-    def _leave_agents_only(
-        self, *_args, keep_dock_hidden: bool = False,
-        keep_dock_floating: bool = False,
-    ) -> None:
-        state = getattr(self, "_agents_only_state", None)
-        if state is None:
-            self._agents_only_action.setChecked(False)
-            return
-        self._agents_only_state = None
-        dock = self._agents_dock
-        self._agents_only_busy = True
-        try:
-            self.restoreState(state["layout"])
-            for widget, visible in state["visible"]:
-                if shiboken6.isValid(widget):
-                    widget.setVisible(visible)
-            if keep_dock_floating:
-                # The user floated it on purpose: restoreState put it back in
-                # the dock area, so float it again (it keeps its own geometry).
-                dock.setFloating(True)
-                dock.show()
-            elif keep_dock_hidden or state["dock_hidden"]:
-                dock.hide()
-            else:
-                dock.show()
-        finally:
-            self._agents_only_busy = False
-        self._agents_only_action.setChecked(False)
-
-    def _on_agents_dock_floating(self, floating: bool) -> None:
-        if (
-            floating
-            and getattr(self, "_agents_only_state", None) is not None
-            and not getattr(self, "_agents_only_busy", False)
-        ):
-            self._leave_agents_only(keep_dock_floating=True)
-
-    def _on_agents_dock_visibility(self, _visible: bool) -> None:
-        if getattr(self, "_agents_only_state", None) is None:
-            return
-        if getattr(self, "_agents_only_busy", False):
-            return
-        if not self._agents_dock.isVisibleTo(self):
-            self._agents_hidden_timer.start()
-
-    def _settle_agents_only(self) -> None:
-        if getattr(self, "_agents_only_state", None) is None:
-            return
-        dock = self._agents_dock
-        if dock.isFloating():
-            self._leave_agents_only(keep_dock_floating=True)
-        elif not dock.isVisibleTo(self):
-            self._leave_agents_only(keep_dock_hidden=True)
-
-    def _show_agents_panel(self) -> None:
-        self._ensure_agents_dock().show()
-
-    def _on_agent_toast_clicked(self) -> None:
-        self.bring_to_front()
-        self._show_agents_panel()
-
-    def _set_agent_setting(self, key: str, value: bool) -> None:
-        from .agent_watchdog import KEY_ENABLED, WatchdogConfig, save_setting
-
-        save_setting(key, value)
-        watcher = self._agent_watcher
-        if watcher is None:
-            return
-        if key == KEY_ENABLED:
-            watcher.start()
-        else:
-            watcher.config = WatchdogConfig.load()
-            watcher.state.toast_waiting = watcher.config.toast_waiting
-            watcher.state.toast_stuck = watcher.config.toast_stuck
-
-    def _change_watchdog_port(self) -> None:
-        """The port lives in the Watchdog (settings.json): run the bundled copy
-        with --set-port N, then rediscover (see app.agent_port)."""
-        from .agent_port import change_watchdog_port
-
-        change_watchdog_port(self, self._agent_watcher)
-
-    def _agent_watch_pause(self) -> None:
-        watcher = getattr(self, "_agent_watcher", None)
-        if watcher is not None:
-            watcher.pause()
-
-    def _agent_watch_resume(self) -> None:
-        watcher = getattr(self, "_agent_watcher", None)
-        if watcher is not None:
-            watcher.resume()
-
     def _shutdown_link_thread(self) -> None:
         """Cancel the link-index build and wait for it briefly (bounded).
 
@@ -6656,8 +6446,6 @@ QSplitter::handle:hover {{
             reader.interrupt(reason="document")
 
     def closeEvent(self, event):
-        # Never leave the agents-only layout behind (the window may only hide).
-        self._leave_agents_only()
         self._stop_speech_for_navigation()
         # The background scans stop only once the close is accepted below: a
         # "Cancel" in the save prompt keeps the rebuild (and never waits on it).
@@ -6693,7 +6481,6 @@ QSplitter::handle:hover {{
         self._wysiwyg_close_snapshot_approved = False
         if session_state.close_event(self, event):
             self._stop_background_scans()
-            self._agent_watch_pause()
             if update_flow.defer_close_until_updates_finish(self, event):
                 self._deferred_update_close_approved = True
                 return

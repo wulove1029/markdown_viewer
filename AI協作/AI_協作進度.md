@@ -120,6 +120,15 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 11:35 — 把 main 的 QMenu 修正合進 AI Agents 移除分支〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：同步
+- `origin/main` 前進到 `2661565`（PR #30）。把該提交合進 `cursor/remove-ai-agents-watchdog-acd9`。衝突在 `app/window.py` 與 `AI協作/AI_協作進度.md`。
+- `app/window.py` 保留 PR #30 的 `apply_app_theme`、選單列與工作區選單的 `apply_menu_theme`，以及閱讀模式／工作區下拉的 `apply_combo_popup_theme`。拿掉的只有 Agent 徽章、工具列按鈕與停靠面板的主題迴圈。`app/theme.py`、`tests/test_menu_popup_theme.py` 與 PR #30 改過的其他檔案與 `origin/main` 一致。
+- AI Agents／Watchdog 仍維持移除：`app/menu_flow.py` 沒有監看選單，`app/workspace_controls.py` 沒有 `_leave_agents_only`。
+- **驗證**：`ruff check .` 通過。`mypy --platform win32` → 45 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_ai_agents_removed.py tests/test_menu_popup_theme.py tests/test_menu_flow.py tests/test_window_integration.py` → 173 passed。
+**→ 下一棒**：推送 PR #31，等 Windows CI。不要合併。
+
 ### 2026-12-22 11:40 — 修正淺色主題 QMenu 彈出選單黑底〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
@@ -127,6 +136,16 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 - 修正：透明規則改成 `QWidget:!QMenu`，並補上完整 `QMenu` 樣式（選取、停用、分隔線、核取記號）。`apply_menu_theme`／`apply_app_theme`（`app/theme.py:120` 起）把選單 palette 與應用程式 palette 鎖在目前的淺／深主題；選單顯示時由 event filter 再套一次。工作區「閱讀／寫作」下拉改呼叫既有的 `apply_combo_popup_theme`。
 - **驗證**：`ruff check .` 通過。`mypy --platform win32` 通過。`scripts/check_i18n.py` catalogs OK。`tests/test_menu_popup_theme.py` 等選單／主題／主視窗相關 338 passed、5 skipped。完整 `pytest` 在這台 Linux 上於 `test_agent_watchdog_qt.py` 發生既有 segfault；排除後前段失敗皆為 Windows 路徑／`python.exe` 假設，與這次選單修正無關。離屏截圖：淺色選單 `#ffffff`、深色選單 `#202731`。
 **→ 下一棒**：無，待 Windows CI 與使用者審閱。不要合併。
+
+### 2026-12-22 11:25 — 移除 AI Agents 面板與 Agent Watchdog〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器。產品決定 AI Agents 面板與 Watchdog 監看不屬於 Markdown Viewer，因此直接從 `main` 的 `2f1003c` 拔除並開 PR（不合併）。
+- 介面：工具列 `AI` 按鈕、檢視選單的「AI Agents 面板／只顯示 AI Agents／啟用 Agent 監看／通知／自動啟動／變更連接埠」、右側 `AI Agents` 停靠面板、`Ctrl+Alt+A`、狀態列徽章與系統匣通知都已拿掉。`app/menu_flow.py` 不再在旁註項目後多留分隔線。
+- 程式與打包：刪除 `app/agent_*.py`、`app/agents_panel.py`、`agent_watchdog/`、`installer_agent_watchdog.iss`、對應測試與 `tools/verify_packaged_watchdog.*`。`main.py` 不再處理 `--agent-watchdog`／`--agent-watchdog-stop`，也不再在主實例啟動監看。`app/update_flow.py` 不再在安裝更新前停內建 Watchdog。`markdown_viewer.spec`、`tools/package_policy.py`、`pyproject.toml`、`.gitattributes` 不再收進或檢查這份副本。
+- 舊設定：`watchdog/*` 鍵留在 `QSettings` 裡不被讀取。`app/session_state.py` 仍只還原 geometry；含舊 `agentsDock` 的 `restoreState` 不會建立面板。
+- **驗證**（Linux／Python 3.12.3；CI 目標 3.13，`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` → 45 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_ai_agents_removed.py tests/test_menu_flow.py tests/test_shortcuts.py tests/test_package_policy.py tests/test_update_flow.py tests/test_installer_script.py tests/test_speech_reading.py tests/test_window_integration.py tests/test_workspace_controls.py` → 236 passed。之後補了選單分隔線檢查，`tests/test_ai_agents_removed.py` 再跑 → 3 passed。完整 `pytest tests/` → 2992 passed, 198 skipped, 38 failed；失敗是這台機器沒有可用的 xcb 顯示（CLI 子程序刻意拿掉 `QT_QPA_PLATFORM`）、Windows 路徑／IPC，以及一項既有 WebEngine 斷言，沒有 AI Agents／Watchdog 測試殘留。
+**→ 下一棒**：推送後等 CI。不要合併。
 
 ### 2026-12-22 11:05 — 併入 main 的 PR #29 並補上 Track E 資安與效能補強〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
