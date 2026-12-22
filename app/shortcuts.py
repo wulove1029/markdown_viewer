@@ -58,6 +58,22 @@ WINDOW_SHORTCUTS: tuple[ShortcutSpec, ...] = (
         "_reading_history_forward",
     ),
     ShortcutSpec(
+        "nav.heading_jump",
+        "檢視與工具",
+        "跳至目前文件標題",
+        ("Ctrl+Shift+O",),
+        "主視窗",
+        "_show_heading_jump",
+    ),
+    ShortcutSpec(
+        "view.reading_focus",
+        "檢視與工具",
+        "閱讀段落聚焦",
+        ("Ctrl+Alt+G",),
+        "主視窗",
+        "_toggle_reading_focus",
+    ),
+    ShortcutSpec(
         "view.agents_only", "檢視與工具", "只顯示 AI Agents", ("Ctrl+Alt+A",),
         "主視窗", "_toggle_agents_only",
     ),

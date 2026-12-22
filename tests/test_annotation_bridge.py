@@ -433,7 +433,7 @@ def test_bridge_boot_survives_page_patched_builtins(qapp, tmp_path, page):
         else:
             view.render_html("<html><body tabindex='0'>patched preview</body></html>",
                              QUrl.fromLocalFile(str(tmp_path) + "/"))
-            # reading_media.js is the last part of the live-preview boot.
+            # reading_media.js runs in the live-preview boot (reading chrome follows it).
             booted = ("document.body.textContent === 'patched preview' && "
                       "window.__mdUnhandledEscapeInstalled === true && !!window.readingMedia")
         assert _until(lambda: _eval(
