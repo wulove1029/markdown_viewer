@@ -7,6 +7,8 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextDocument
 from PySide6.QtWidgets import QApplication, QLabel, QMenu, QPlainTextEdit
 
 from app import about_dialog
@@ -92,6 +94,35 @@ def test_about_dialog_uses_notice_file_when_present(qapp, tmp_path, monkeypatch)
     dialog = AboutDialog(theme="light")
     assert dialog.licenses_loaded_from_file is True
     assert "CUSTOM NOTICE FROM FILE" in dialog.license_text
+    dialog.close()
+
+
+def test_undecodable_notice_falls_back_to_the_summary(qapp, tmp_path, monkeypatch):
+    notice = tmp_path / "THIRD_PARTY_LICENSES.txt"
+    notice.write_bytes("第三方授權".encode("cp950"))
+    monkeypatch.setattr(about_dialog, "find_bundled_file", lambda *_parts: notice)
+    text, from_file = load_third_party_licenses()
+    assert from_file is False
+    assert text.strip() == FALLBACK_LICENSE_SUMMARY.strip()
+    dialog = AboutDialog(theme=LIGHT)
+    assert dialog.licenses_loaded_from_file is False
+    assert dialog.findChild(QLabel, "aboutLicenseFallback") is not None
+    assert "PySide6" in dialog.license_text
+    dialog.close()
+
+
+def test_release_notes_are_shown_literally(qapp, monkeypatch):
+    items = ["<b>粗體</b> & <img src=x>", "&lt; 維持原樣，Ctrl+\\ 與 \"引號\""]
+    monkeypatch.setattr(about_dialog, "RELEASE_NOTES", items)
+    dialog = AboutDialog(theme=LIGHT)
+    notes = next(
+        label
+        for label in dialog.findChildren(QLabel, "aboutNotes")
+        if label.textFormat() == Qt.TextFormat.RichText
+    )
+    shown = QTextDocument()
+    shown.setHtml(notes.text())
+    assert shown.toPlainText().splitlines() == [f"• {item}" for item in items]
     dialog.close()
 
 

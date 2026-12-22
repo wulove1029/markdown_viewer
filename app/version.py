@@ -1,14 +1,16 @@
 APP_NAME = "Markdown Viewer"
-VERSION = "1.41.2"
+VERSION = "1.42.0"
 
 # Shown in the About dialog; update alongside CHANGELOG.md on each release.
 RELEASE_NOTES = [
-    "可將文件匯出成離線也能開啟的單檔 HTML，並可與 Tangram 互相複製、開啟連結。",
-    "右側可開啟唯讀對照視窗（Ctrl+\\、F6）；跨文件取代（Ctrl+Shift+H）會先預覽，並能從備份還原。",
-    "鍵盤導覽與無障礙：整理 Tab 動線、提高對比度與焦點框，並避免同一範圍內的快捷鍵互相衝突。",
-    "大型 PDF 再次翻頁時渲染更快；介面語言可跟隨系統，或選繁體中文／English。",
-    "DeepL 金鑰在 Windows 以 DPAPI 加密；匯出擋下 SSRF 與 UNC，預覽與 Mermaid 加強隔離。",
-    "發布流程會附上 SHA256SUMS.txt，並在打包前自動核對 tag 與版號是否一致。",
+    "免費全功能預覽版：Pro 功能目前全部解鎖（ENFORCE_PRO_GATING = False）。",
+    "閱讀增強：章節摺疊、懸停預覽、朗讀、仿生閱讀、閱讀清單、書籤與 Portal 參照。",
+    "PDF 閱讀升級：夜間模式、閱讀尺、縮圖側欄、雙頁、旋轉、裁邊與智慧跳轉。",
+    "PDF 引擎改用 pypdfium2、pypdf 與 QtPdf，移除採 AGPL 授權的 PyMuPDF。",
+    "新增中英雙語 EULA 與第三方授權全文，以及「關於」與「管理 Pro 授權」對話框。",
+    "首次啟動會依系統語系選擇繁體中文或 English，並開啟對應語言的歡迎導覽。",
+    "修正淺色主題下的選單黑底問題；移除 AI Agents 面板與 Agent Watchdog 監看。",
+    "穩定與安全：授權操作改在背景執行，歡迎檔不覆寫既有檔案或符號連結。",
 ]
 
 GITHUB_OWNER = "wulove1029"

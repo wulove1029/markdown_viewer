@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -125,11 +124,22 @@ def materialize_welcome_copy(
     source: Path,
     dest_dir: Path | None = None,
 ) -> Path:
-    """Copy the bundled sample so edits never touch ``assets/``."""
+    """Copy the bundled sample so edits never touch ``assets/``.
+
+    An existing copy is returned untouched. A symlink at the destination raises
+    ``OSError``; it is neither followed nor replaced.
+    """
     target_dir = dest_dir if dest_dir is not None else default_welcome_copy_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / source.name
-    shutil.copyfile(source, target)
+    if target.is_symlink():
+        raise OSError(f"Refusing a symlink at the welcome copy path: {target}")
+    if target.is_file():
+        return target
+    data = source.read_bytes()
+    # Exclusive create: a file that appears after the check is not overwritten.
+    with target.open("xb") as stream:
+        stream.write(data)
     return target
 
 

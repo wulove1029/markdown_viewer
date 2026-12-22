@@ -15,6 +15,7 @@ from app.i18n import set_language
 from app.onboarding import (
     WELCOME_SHOWN_KEY,
     find_welcome_asset,
+    materialize_welcome_copy,
     maybe_open_welcome,
     should_show_welcome,
     welcome_filename,
@@ -129,6 +130,63 @@ def test_second_launch_does_not_reopen_welcome(qapp, settings, tmp_path):
         language="en",
     )
     assert again is None
+
+
+@pytest.mark.parametrize("dangling", [False, True])
+def test_symlinked_copy_is_refused(qapp, settings, tmp_path, dangling):
+    linked = tmp_path / "private.md"
+    if not dangling:
+        linked.write_text("keep me\n", encoding="utf-8")
+    copy = tmp_path / "copy" / "welcome_en.md"
+    copy.parent.mkdir()
+    try:
+        copy.symlink_to(linked)
+    except OSError:
+        pytest.skip("symlink creation is not permitted")
+    window = _Window()
+    opened = maybe_open_welcome(
+        window,
+        settings=settings,
+        dest_dir=copy.parent,
+        skip_test_env=False,
+        language="en",
+    )
+    assert opened is None
+    assert window.opened == []
+    assert settings.value(WELCOME_SHOWN_KEY) in {None, False, "false"}
+    assert copy.is_symlink()
+    if dangling:
+        assert not linked.exists()
+    else:
+        assert linked.read_text(encoding="utf-8") == "keep me\n"
+
+
+def test_existing_copy_is_opened_without_overwriting(qapp, settings, tmp_path):
+    copy = tmp_path / "copy" / "welcome_en.md"
+    copy.parent.mkdir()
+    copy.write_text("my own edits\n", encoding="utf-8")
+    window = _Window()
+    opened = maybe_open_welcome(
+        window,
+        settings=settings,
+        dest_dir=copy.parent,
+        skip_test_env=False,
+        language="en",
+    )
+    assert opened == copy
+    assert window.opened == [str(copy)]
+    assert copy.read_text(encoding="utf-8") == "my own edits\n"
+
+
+def test_file_appearing_after_the_check_is_not_overwritten(tmp_path, monkeypatch):
+    source = find_welcome_asset("en")
+    late = tmp_path / source.name
+    late.write_text("written meanwhile\n", encoding="utf-8")
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "is_file", lambda _self: False)  # absent when checked
+        with pytest.raises(FileExistsError):
+            materialize_welcome_copy(source, tmp_path)
+    assert late.read_text(encoding="utf-8") == "written meanwhile\n"
 
 
 def test_cli_path_or_restored_tabs_skip_welcome(qapp, settings, tmp_path):
