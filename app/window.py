@@ -475,6 +475,9 @@ class MainWindow(QMainWindow):
         if changed_signal is not None and hasattr(changed_signal, "connect"):
             # Open/add library -> roots change -> index rebuild (and rebaseline).
             changed_signal.connect(lambda: self._refresh_link_index())
+        mention_handler = getattr(self._panel.backlinks, "set_mention_handler", None)
+        if callable(mention_handler):
+            mention_handler(self._open_unlinked_mention)
         self._panel.file_browser.on_note_created = self._on_browser_note_created
         self._panel.file_browser.on_new_note_requested = self._new_note
         self._panel.file_browser.on_paths_migrated = self._on_browser_paths_migrated
@@ -1014,6 +1017,37 @@ class MainWindow(QMainWindow):
 
     def _toggle_compare_focus(self):
         return compare_view.toggle_compare_focus(self)
+
+    def _toggle_portal_mode(self):
+        pane = getattr(self, "_compare_pane", None)
+        if pane is None or not getattr(self, "_compare_open", False):
+            compare_view.toggle_compare_pane(self)
+            pane = getattr(self, "_compare_pane", None)
+        if pane is None:
+            return
+        pane.set_portal_mode(not pane.portal_mode_enabled)
+
+    def _bind_portal_reference(self):
+        pane = getattr(self, "_compare_pane", None)
+        if pane is None or not getattr(self, "_compare_open", False):
+            self.statusBar().showMessage("請先開啟右側對照視窗再綁定參照。", 4000)
+            return
+        pane.bind_current_portal()
+
+    def _add_current_to_reading_list(self):
+        tools = getattr(self, "_reading_tools", None)
+        if tools is not None:
+            tools.add_to_reading_list()
+
+    def _toggle_current_reading_list_item(self):
+        tools = getattr(self, "_reading_tools", None)
+        if tools is not None:
+            tools.toggle_reading_list_item()
+
+    def _remove_current_reading_list_item(self):
+        tools = getattr(self, "_reading_tools", None)
+        if tools is not None:
+            tools.remove_reading_list_item()
 
     def keyPressEvent(self, event):
         """Close search on an otherwise-unhandled Escape key.
@@ -4562,11 +4596,50 @@ QSplitter::handle:hover {{
 
     def _refresh_backlinks(self):
         if self._current_file and self._current_kind == "markdown":
-            self._panel.backlinks.set_backlinks(
-                self._link_index.backlinks(self._current_file)
-            )
+            paths = self._link_index.backlinks(self._current_file)
+            setter = getattr(self._panel.backlinks, "set_links", None)
+            if callable(setter):
+                setter(paths, self._unlinked_mentions_for_current())
+            else:
+                self._panel.backlinks.set_backlinks(paths)
         else:
             self._panel.backlinks.clear()
+
+    def _unlinked_mentions_for_current(self):
+        from .unlinked_mentions import document_needles, scan_unlinked_mentions
+
+        path = self._current_file
+        if path is None:
+            return []
+        text = None
+        state = (self._tab_state or {}).get(str(path)) or {}
+        document = state.get("editor_document")
+        if isinstance(document, QTextDocument):
+            text = document.toPlainText()
+        needles = document_needles(path, text)
+        return scan_unlinked_mentions(
+            path, self._link_roots(), current_text=text, needles=needles
+        )
+
+    def _open_unlinked_mention(self, path: str, line: int = 1) -> bool:
+        """Open an unlinked mention, refusing UNC and device paths first."""
+        from .unlinked_mentions import is_unsafe_mention_path
+
+        if is_unsafe_mention_path(path):
+            self.statusBar().showMessage("無法開啟網路或裝置路徑。", 4000)
+            return False
+        self._open_document_target(path, f"line={max(1, int(line))}")
+        return True
+
+    def _open_reading_list_item(self, path: str) -> bool:
+        """Open a reading-list item, refusing UNC and device paths first."""
+        from .reading_list import is_unsafe_reading_list_path
+
+        if is_unsafe_reading_list_path(path):
+            self.statusBar().showMessage("無法開啟網路或裝置路徑。", 4000)
+            return False
+        self._open_file(path)
+        return True
 
     def _search_buffer_overlays(self):
         return {path: state["editor_document"].toPlainText()

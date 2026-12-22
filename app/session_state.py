@@ -22,7 +22,9 @@ from .edit_backend import (
 )
 from .file_types import document_kind, is_markdown, is_supported_document
 from .md_converter import set_user_css
+from .portal_refs import migrate_portal_bindings
 from .reading_bookmarks import migrate_reading_bookmarks
+from .reading_list import migrate_reading_list
 from .reading_position import bind_renderer as bind_markdown_reading_positions
 from .reading_position import migrate_reading_positions
 from .reading_style import reading_css_from_settings
@@ -391,6 +393,8 @@ def _recover_relocations(window, settings, paths, file_arg):
         migrate_document_edit_backends(mapping)
         migrate_reading_positions(mapping, settings)
         migrate_reading_bookmarks(mapping, settings)
+        migrate_reading_list(mapping, settings)
+        migrate_portal_bindings(mapping, settings)
         window._panel.recent.migrate_paths(mapping)
         pinned = settings.value("pinned_tabs", []) or []
         if isinstance(pinned, str):

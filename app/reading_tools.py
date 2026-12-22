@@ -31,6 +31,13 @@ from .reading_bookmarks import (
     is_unsafe_bookmark_path,
     new_bookmark,
 )
+from .reading_list import (
+    ReadingListItem,
+    ReadingListStore,
+    default_list_title,
+    is_unsafe_reading_list_path,
+)
+from .reading_position import remember_reading_progress
 from .reading_time import estimate_reading_time, status_suffix
 from .theme import collection_stylesheet
 from .toc import TocView
@@ -83,6 +90,9 @@ class ReadingTools(QObject):
         self.navigation = NavigationHistory()
         self.history = self.navigation.back
         self.bookmarks = BookmarkStore(settings if isinstance(settings, QSettings) else None)
+        self.reading_list = ReadingListStore(
+            settings if isinstance(settings, QSettings) else None
+        )
         self._replaying = False
         self._status_path = None
         self._reading_ratio = 0.0
@@ -164,7 +174,30 @@ class ReadingTools(QObject):
         mark_row.addWidget(delete_mark)
         layout.addLayout(mark_row)
         self.tabs.addTab(marks, "書籤")
+        queue = QWidget()
+        layout = QVBoxLayout(queue)
+        self.reading_list_widget = QListWidget()
+        self.reading_list_widget.setObjectName("readingListWidget")
+        self.reading_list_widget.setWordWrap(True)
+        self.reading_list_widget.itemActivated.connect(self._activate_reading_list_item)
+        layout.addWidget(self.reading_list_widget)
+        list_row = QHBoxLayout()
+        add_item = QPushButton("加入待讀")
+        add_item.setObjectName("readingListAdd")
+        add_item.clicked.connect(lambda: self.add_to_reading_list())
+        toggle_item = QPushButton("切換已讀")
+        toggle_item.setObjectName("readingListToggle")
+        toggle_item.clicked.connect(self._toggle_selected_reading_list_item)
+        remove_item = QPushButton("移除")
+        remove_item.setObjectName("readingListRemove")
+        remove_item.clicked.connect(self._remove_selected_reading_list_item)
+        list_row.addWidget(add_item)
+        list_row.addWidget(toggle_item)
+        list_row.addWidget(remove_item)
+        layout.addLayout(list_row)
+        self.tabs.addTab(queue, "閱讀清單")
         self._show_bookmarks()
+        self._show_reading_list()
         self._sync_history_actions()
         container = QWidget()
         outer = QVBoxLayout(container)
@@ -220,6 +253,15 @@ class ReadingTools(QObject):
     def _progress_changed(self, ratio):
         self.sync_status()
         self._reading_ratio = max(0.0, min(1.0, float(ratio)))
+        path = self.window._current_file
+        if path and not is_unsafe_reading_list_path(str(path)):
+            remember_reading_progress(
+                str(path),
+                self._reading_ratio,
+                self.settings if isinstance(self.settings, QSettings) else None,
+            )
+            if self.reading_list.get(str(path)) is not None:
+                self._show_reading_list()
         self.sync_status()
 
     def sync_status(self):
@@ -264,6 +306,7 @@ QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
 """)
         self.list.setStyleSheet(collection_stylesheet(theme, "QListWidget"))
         self.bookmark_list.setStyleSheet(collection_stylesheet(theme, "QListWidget"))
+        self.reading_list_widget.setStyleSheet(collection_stylesheet(theme, "QListWidget"))
         self.toc.apply_theme(theme)
 
     def update_outline(self, entries):
@@ -297,6 +340,7 @@ QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
             self.entries += [Excerpt(a.id, "", a.note, tuple(a.tags), a.page)
                              for a in getattr(self.window, "_pdf_notes", [])]
         self.filter()
+        self._show_reading_list()
 
     def filter(self, *_args):
         terms = self.query.text().casefold().split()
@@ -602,6 +646,108 @@ QLineEdit:focus {{ border: 2px solid {theme.accent}; }}
             self.window.statusBar().showMessage("請先選取要刪除的書籤。", 4000)
             return
         self.delete_bookmark(mark.id)
+
+    def add_to_reading_list(self, path: str | None = None) -> ReadingListItem | None:
+        target = path or (str(self.window._current_file) if self.window._current_file else "")
+        if not target:
+            self.window.statusBar().showMessage("請先開啟文件再加入閱讀清單。", 4000)
+            return None
+        if is_unsafe_reading_list_path(target):
+            self._refuse_remote_bookmark("無法把網路或裝置路徑加入閱讀清單。")
+            return None
+        stored = self.reading_list.add(target, title=default_list_title(target))
+        if stored is None:
+            self.window.statusBar().showMessage("無法加入閱讀清單。", 4000)
+            return None
+        self._show_reading_list()
+        self.window.statusBar().showMessage(f"已加入待讀「{stored.title}」。", 4000)
+        return stored
+
+    def toggle_reading_list_item(self, path: str | None = None) -> ReadingListItem | None:
+        target = path or self._selected_reading_list_path()
+        if not target:
+            current = self.window._current_file
+            target = str(current) if current else ""
+        if not target:
+            self.window.statusBar().showMessage("請先選取閱讀清單項目。", 4000)
+            return None
+        if is_unsafe_reading_list_path(target):
+            self._refuse_remote_bookmark("無法更新網路或裝置路徑。")
+            return None
+        if self.reading_list.get(target) is None:
+            added = self.add_to_reading_list(target)
+            if added is None:
+                return None
+        updated = self.reading_list.toggle_status(target)
+        self._show_reading_list()
+        return updated
+
+    def remove_reading_list_item(self, path: str | None = None) -> bool:
+        target = path or self._selected_reading_list_path()
+        if not target:
+            current = self.window._current_file
+            target = str(current) if current else ""
+        if not target:
+            self.window.statusBar().showMessage("請先選取要移除的清單項目。", 4000)
+            return False
+        if is_unsafe_reading_list_path(target):
+            self._refuse_remote_bookmark("無法移除網路或裝置路徑。")
+            return False
+        removed = self.reading_list.remove(target)
+        self._show_reading_list()
+        return removed
+
+    def open_reading_list_item(self, item: ReadingListItem) -> None:
+        path = item.path if isinstance(item.path, str) else ""
+        if is_unsafe_reading_list_path(path):
+            self._refuse_remote_bookmark()
+            return
+        self.note_departure()
+        opener = getattr(self.window, "_open_reading_list_item", None)
+        if callable(opener):
+            opener(path)
+            return
+        self.window._open_file(path)
+
+    def _show_reading_list(self) -> None:
+        selected = self.reading_list_widget.currentItem()
+        selected_path = None
+        if selected is not None:
+            current = selected.data(Qt.ItemDataRole.UserRole)
+            selected_path = getattr(current, "path", None)
+        self.reading_list_widget.clear()
+        restore = None
+        live_path = str(self.window._current_file) if self.window._current_file else ""
+        settings = self.settings if isinstance(self.settings, QSettings) else None
+        for entry in self.reading_list.items:
+            live = self._reading_ratio if entry.path == live_path else None
+            percent = self.reading_list.progress_percent(
+                entry.path, live_ratio=live, settings=settings
+            )
+            row = QListWidgetItem(entry.label(percent))
+            row.setToolTip(f"{entry.title}\n{entry.path}\n已讀 {percent}%")
+            row.setData(Qt.ItemDataRole.UserRole, entry)
+            self.reading_list_widget.addItem(row)
+            if entry.path == selected_path:
+                restore = row
+        if restore is not None:
+            self.reading_list_widget.setCurrentItem(restore)
+
+    def _selected_reading_list_path(self) -> str:
+        item = self.reading_list_widget.currentItem()
+        entry = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        return entry.path if isinstance(entry, ReadingListItem) else ""
+
+    def _activate_reading_list_item(self, item) -> None:
+        entry = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(entry, ReadingListItem):
+            self.open_reading_list_item(entry)
+
+    def _toggle_selected_reading_list_item(self) -> None:
+        self.toggle_reading_list_item()
+
+    def _remove_selected_reading_list_item(self) -> None:
+        self.remove_reading_list_item()
 
     def activate(self, item):
         entry = item.data(Qt.ItemDataRole.UserRole)

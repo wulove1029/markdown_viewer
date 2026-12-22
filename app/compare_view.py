@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence, QShortcut, QTextDocument
 from PySide6.QtWidgets import (
     QApplication,
@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QPlainTextEdit,
     QSplitter,
     QStackedWidget,
@@ -30,11 +32,21 @@ from PySide6.QtWidgets import (
 from .document_tabs import tab_path_key
 from .file_types import document_kind, is_supported_document
 from .md_converter import read_text_detailed
+from .portal_refs import (
+    PortalStore,
+    PortalTarget,
+    choose_portal_target,
+    is_unsafe_portal_path,
+    load_portal_mode,
+    new_binding,
+    save_portal_mode,
+)
 from .web_security import document_host
 
 UNSAVED_BADGE = "未儲存內容"
 DEBOUNCE_MS = 300
 SYNC_SCROLL_INTERVAL_MS = 120
+PORTAL_INTERVAL_MS = 180
 _SELECT_FILE_LABEL = "選擇檔案…"
 _EMPTY_TITLE = "尚未選擇對照文件"
 
@@ -162,6 +174,9 @@ class ComparePane(QWidget):
         self._kind = ""
         self._unsaved = False
         self._sync_scroll = False
+        self._portal_mode = False
+        self._portal_store = PortalStore(_window_settings(window))
+        self._last_portal_target: PortalTarget | None = None
         self._watched_document: QTextDocument | None = None
         self._renderer = None
         self._pdf_view = None
@@ -177,6 +192,10 @@ class ComparePane(QWidget):
         self._sync_timer = QTimer(self)
         self._sync_timer.setInterval(SYNC_SCROLL_INTERVAL_MS)
         self._sync_timer.timeout.connect(self._sync_scroll_from_primary)
+
+        self._portal_timer = QTimer(self)
+        self._portal_timer.setInterval(PORTAL_INTERVAL_MS)
+        self._portal_timer.timeout.connect(self._portal_tick)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -217,6 +236,31 @@ class ComparePane(QWidget):
         self._sync_button.toggled.connect(self._on_sync_toggled)
         header_layout.addWidget(self._sync_button)
 
+        self._portal_button = QToolButton(header)
+        self._portal_button.setObjectName("comparePortalButton")
+        self._portal_button.setText("自動參照")
+        self._portal_button.setCheckable(True)
+        self._portal_button.setChecked(False)
+        self._portal_button.setToolTip("自動參照（Portal）：捲過已綁定區段或文內參照時跳轉對照位置")
+        self._portal_button.setAccessibleName(t("a11y.compare.portal"))
+        self._portal_button.toggled.connect(self._on_portal_toggled)
+        header_layout.addWidget(self._portal_button)
+
+        self._bind_button = QToolButton(header)
+        self._bind_button.setObjectName("comparePortalBindButton")
+        self._bind_button.setText("綁定")
+        self._bind_button.setToolTip("把主視窗目前章節綁到對照窗格位置")
+        self._bind_button.setAccessibleName(t("a11y.compare.bind"))
+        self._bind_button.clicked.connect(self.bind_current_portal)
+        header_layout.addWidget(self._bind_button)
+
+        self._unbind_button = QToolButton(header)
+        self._unbind_button.setObjectName("comparePortalUnbindButton")
+        self._unbind_button.setText("解除")
+        self._unbind_button.setToolTip("解除選取的參照綁定")
+        self._unbind_button.clicked.connect(self.unbind_selected_portal)
+        header_layout.addWidget(self._unbind_button)
+
         self._close_button = QToolButton(header)
         self._close_button.setObjectName("compareCloseButton")
         self._close_button.setText("關閉")
@@ -226,6 +270,12 @@ class ComparePane(QWidget):
         header_layout.addWidget(self._close_button)
 
         layout.addWidget(header)
+
+        self._portal_list = QListWidget(self)
+        self._portal_list.setObjectName("comparePortalList")
+        self._portal_list.setMaximumHeight(72)
+        self._portal_list.hide()
+        layout.addWidget(self._portal_list)
 
         self._status = QLabel("", self)
         self._status.setObjectName("compareStatusLabel")
@@ -245,6 +295,7 @@ class ComparePane(QWidget):
 
         self.refresh_theme()
         self.reload_selector()
+        self.set_portal_mode(load_portal_mode(_window_settings(window)), persist=False)
 
     @property
     def path(self) -> str | None:
@@ -257,6 +308,14 @@ class ComparePane(QWidget):
     @property
     def sync_scroll_enabled(self) -> bool:
         return self._sync_scroll
+
+    @property
+    def portal_mode_enabled(self) -> bool:
+        return self._portal_mode
+
+    @property
+    def last_portal_target(self) -> PortalTarget | None:
+        return self._last_portal_target
 
     @property
     def renderer_view(self):
@@ -406,6 +465,7 @@ class ComparePane(QWidget):
     def release_views(self) -> None:
         self._debounce.stop()
         self._sync_timer.stop()
+        self._portal_timer.stop()
         self._watch_document(None)
         if self._renderer is not None:
             deactivate = getattr(self._renderer, "deactivate", None)
@@ -471,6 +531,152 @@ class ComparePane(QWidget):
             self._sync_scroll_from_primary()
         else:
             self._sync_timer.stop()
+
+    def _on_portal_toggled(self, checked: bool) -> None:
+        self.set_portal_mode(bool(checked), persist=True)
+
+    def set_portal_mode(self, enabled: bool, *, persist: bool = True) -> None:
+        self._portal_mode = bool(enabled)
+        if self._portal_button.isChecked() != self._portal_mode:
+            self._portal_button.blockSignals(True)
+            self._portal_button.setChecked(self._portal_mode)
+            self._portal_button.blockSignals(False)
+        self._portal_list.setVisible(self._portal_mode)
+        if persist:
+            save_portal_mode(self._portal_mode, _window_settings(self._window))
+        if self._portal_mode:
+            self._refresh_portal_list()
+            self._portal_timer.start()
+            self._portal_tick()
+        else:
+            self._portal_timer.stop()
+            self._last_portal_target = None
+
+    def bind_current_portal(self) -> bool:
+        source = _primary_path(self._window)
+        target = self._path
+        if not source or not target:
+            self._notify_status("請先開啟主文件與對照文件再綁定。")
+            return False
+        if is_unsafe_portal_path(source) or is_unsafe_portal_path(target):
+            self._notify_status("無法綁定網路或裝置路徑。")
+            return False
+        renderer = getattr(self._window, "_renderer", None)
+        source_anchor = str(getattr(renderer, "_current_anchor", "") or "")
+        source_line = _primary_source_line(self._window)
+        target_anchor = ""
+        target_scroll = 0
+        secondary = self._renderer
+        if secondary is not None:
+            target_anchor = str(getattr(secondary, "_current_anchor", "") or "")
+            reader = getattr(secondary, "scroll_y", None)
+            if callable(reader):
+                target_scroll = int(reader() or 0)
+        binding = new_binding(
+            source_path=source,
+            target_path=target,
+            source_anchor=source_anchor,
+            source_line=source_line,
+            target_anchor=target_anchor,
+            target_scroll=target_scroll,
+        )
+        stored = self._portal_store.add(binding) if binding is not None else None
+        if stored is None:
+            self._notify_status("無法加入參照綁定。")
+            return False
+        self._refresh_portal_list()
+        self._notify_status("已綁定目前章節與對照位置。")
+        return True
+
+    def unbind_selected_portal(self) -> bool:
+        item = self._portal_list.currentItem()
+        binding_id = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not isinstance(binding_id, str) or not binding_id:
+            if self._portal_store.items:
+                binding_id = self._portal_store.items[-1].id
+            else:
+                return False
+        removed = self._portal_store.delete(binding_id)
+        self._refresh_portal_list()
+        return removed
+
+    def follow_portal_target(self, target: PortalTarget) -> bool:
+        if not self._portal_mode:
+            return False
+        if is_unsafe_portal_path(target.path) or is_unsafe_compare_path(target.path):
+            self._notify_status("無法開啟網路或裝置路徑。")
+            return False
+        if self._path != target.path:
+            if not self.open_path(target.path):
+                return False
+        self._jump_secondary(target)
+        self._last_portal_target = target
+        return True
+
+    def _portal_tick(self) -> None:
+        if not self._portal_mode:
+            return
+        source = _primary_path(self._window)
+        if not source or is_unsafe_portal_path(source):
+            return
+        text = _primary_markdown_text(self._window, source)
+        renderer = getattr(self._window, "_renderer", None)
+        anchor = str(getattr(renderer, "_current_anchor", "") or "")
+        line = _primary_source_line(self._window)
+        target = choose_portal_target(
+            portal_enabled=True,
+            current_path=source,
+            current_anchor=anchor,
+            current_line=line,
+            current_text=text,
+            bindings=self._portal_store.for_source(source),
+            library_files=_library_markdown_files(self._window),
+        )
+        if target is None:
+            return
+        previous = self._last_portal_target
+        if (
+            previous is not None
+            and previous.path == target.path
+            and previous.anchor == target.anchor
+            and previous.line == target.line
+            and previous.scroll == target.scroll
+        ):
+            return
+        self.follow_portal_target(target)
+
+    def _refresh_portal_list(self) -> None:
+        self._portal_list.clear()
+        source = _primary_path(self._window)
+        for binding in self._portal_store.for_source(source or ""):
+            label = (
+                f"{Path(binding.source_path).name}"
+                f"#{binding.source_anchor or binding.source_line}"
+                f" → {Path(binding.target_path).name}"
+            )
+            item = QListWidgetItem(label)
+            item.setData(Qt.ItemDataRole.UserRole, binding.id)
+            item.setToolTip(f"{binding.source_path} → {binding.target_path}")
+            self._portal_list.addItem(item)
+
+    def _jump_secondary(self, target: PortalTarget) -> None:
+        renderer = self._renderer
+        if renderer is None:
+            return
+        if target.line > 0:
+            reveal = getattr(renderer, "reveal_source_line_after_load", None)
+            if callable(reveal):
+                reveal(target.line)
+                return
+        if target.anchor:
+            scroll_to = getattr(renderer, "scroll_to", None)
+            if callable(scroll_to):
+                scroll_to(target.anchor)
+                return
+        if target.scroll > 0:
+            setter = getattr(renderer, "set_scroll_y", None)
+            if callable(setter):
+                setter(target.scroll)
 
     def _on_document_changed(self, *_args) -> None:
         self._debounce.start()
@@ -761,6 +967,93 @@ def _focus_primary(window) -> None:
         target = workspace
     if target is not None:
         target.setFocus(Qt.FocusReason.OtherFocusReason)
+
+
+def _window_settings(window) -> QSettings | None:
+    settings = getattr(window, "_settings", None)
+    if isinstance(settings, QSettings):
+        return settings
+    tools = getattr(window, "_reading_tools", None)
+    tool_settings = getattr(tools, "settings", None)
+    return tool_settings if isinstance(tool_settings, QSettings) else None
+
+
+def _primary_path(window) -> str:
+    path = getattr(window, "_current_file", None) or getattr(window, "_active_path", None)
+    return str(path) if path else ""
+
+
+def _primary_source_line(window) -> int:
+    renderer = getattr(window, "_renderer", None)
+    anchor = getattr(renderer, "_scroll_anchor", None)
+    if isinstance(anchor, dict):
+        line = anchor.get("line")
+        if isinstance(line, int) and not isinstance(line, bool) and line > 0:
+            return line
+    return 1
+
+
+def _primary_markdown_text(window, path: str) -> str:
+    if is_unsafe_portal_path(path) or is_unsafe_compare_path(path):
+        return ""
+    state = (getattr(window, "_tab_state", None) or {}).get(path) or {}
+    document = state.get("editor_document") if isinstance(state, dict) else None
+    if isinstance(document, QTextDocument):
+        return document.toPlainText()
+    editor = getattr(window, "_editor", None)
+    if (
+        getattr(window, "_edit_mode", False)
+        and editor is not None
+        and str(getattr(window, "_active_path", "") or "") == path
+    ):
+        live = editor.document()
+        if isinstance(live, QTextDocument):
+            return live.toPlainText()
+    try:
+        loaded = read_text_detailed(Path(path))
+    except OSError:
+        return ""
+    return loaded[0] if loaded else ""
+
+
+def _library_markdown_files(window) -> list[Path]:
+    roots = []
+    provider = getattr(window, "_link_roots", None)
+    if callable(provider):
+        try:
+            roots = list(provider() or [])
+        except (OSError, RuntimeError, TypeError, ValueError):
+            roots = []
+    files: list[Path] = []
+    seen: set[str] = set()
+    for root in roots:
+        if is_unsafe_portal_path(root):
+            continue
+        folder = Path(root)
+        try:
+            if not folder.is_dir():
+                continue
+        except OSError:
+            continue
+        for dirpath, dirnames, filenames in os.walk(folder):
+            if is_unsafe_portal_path(dirpath):
+                dirnames[:] = []
+                continue
+            dirnames[:] = [
+                name for name in dirnames if not is_unsafe_portal_path(Path(dirpath) / name)
+            ]
+            for filename in filenames:
+                if not filename.lower().endswith((".md", ".markdown")):
+                    continue
+                path = Path(dirpath) / filename
+                if is_unsafe_portal_path(path):
+                    continue
+                key = os.path.normcase(str(path))
+                if key in seen:
+                    continue
+                seen.add(key)
+                files.append(path)
+    return files
 
 
 def _primary_scroll_ratio(window) -> float | None:

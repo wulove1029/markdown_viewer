@@ -120,6 +120,16 @@ Windows 11 + PowerShell 5.1；Python 3.13（`py -3`，與 `pyproject.toml`／CI 
 
 ## 進度紀錄
 
+### 2026-12-22 10:22 — Wave 4.2B 閱讀清單、未連結提及與 Portal 參照〔已實作＋已驗證〕
+**作者**：Grok（Cloud Agent）
+**類型**：實作
+- 本環境沒有派工器／Claude 子代理，使用者要求本 session 從 `main` 的 `7c2d8c1`（PR #26）實作並開 PR（不合併），因此直接改工作樹。未改 `app/pdf_view.py` 與 `app/toc.py`。
+- 閱讀清單：`app/reading_list.py` 以 `QSettings` 保存待讀／已讀。進度百分比走 `app/reading_position.py` 的 `reading_progress_percent`，優先用預覽即時比例，其次用新存的 `markdown_reading_progress`，再不然若已記住捲動位置則顯示 1%。閱讀工具新增「閱讀清單」分頁；檢視選單可加入、切換、移除。載入、新增與開啟都走與書籤同級的 UNC／裝置路徑檢查。
+- 未連結提及：`app/unlinked_mentions.py` 以 H1 與檔名 stem 掃描文件庫，遮罩程式碼、Wiki 連結與 Markdown 連結後才算命中。`app/backlinks_panel.py` 分成「已連結反向連結」與「未連結提及」；點提及會開檔並跳到行號。
+- Portal：`app/portal_refs.py` 保存章節綁定。`app/compare_view.py` 可開關自動參照；開啟時捲過綁定區段或文內 `[[note#heading]]`、`#anchor`、註腳／定義參照會跳轉對照窗格，關閉後恢復獨立捲動。
+- **驗證**（Linux／Python 3.12.3；CI 目標 3.13，`ruff==0.16.8`、`mypy==2.3.1`）：`ruff check .` 通過。`mypy --platform win32` → 37 source files, no issues。`scripts/check_i18n.py` catalogs OK。`pytest tests/test_wave_4_2b.py tests/test_reading_session.py tests/test_compare_view.py tests/test_menu_flow.py tests/test_window_integration.py tests/test_i18n.py` → 234 passed。完整套件在這台 Linux 上另有 Watchdog／IPC／CLI 等既有失敗，與本次改動無關。
+**→ 下一棒**：無，待 Windows CI 與使用者審閱。不要合併。
+
 ### 2026-12-22 09:55 — 併入 Wave 4.1A 並擋下書籤的 UNC／裝置路徑〔已實作＋已驗證〕
 **作者**：Grok（Cloud Agent）
 **類型**：實作
